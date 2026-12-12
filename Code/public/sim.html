@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Household Agent · Simulator</title>
 <link rel="icon" type="image/png" href="/brand/favicon.png">
 <style>
@@ -282,6 +282,50 @@
     #toasts { bottom: 84px; width: calc(100vw - 24px); justify-items: center; }
   }
 .av.av-drawn{background:none;overflow:hidden;padding:0}.av.av-drawn svg{width:100%;height:100%;display:block}
+
+  /* ---------- tablets and phones (Dec 2026) ---------- */
+  /* On touch screens the app is exactly as tall as what is visible above the keyboard (set from
+     script), so the message box never hides behind it. */
+  html.vv .app { height: var(--app-h, 100dvh); }
+  dialog.sheet { max-height: calc(100dvh - 48px); }
+  /* pop-ups never wider or taller than the screen */
+  .pop { max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+  html.vv .pop { max-height: calc(var(--app-h, 100dvh) - 24px); }
+  #newPop, #skipPop { max-width: calc(100% - 24px); } /* tablets: the chat list can be narrower than the pop-up */
+  #skipPop { max-height: calc(100dvh - 108px); }
+  html.vv #skipPop { max-height: calc(var(--app-h, 100dvh) - 108px); }
+  .attach-pop { max-width: calc(100vw - 32px); }
+  .toast { max-width: min(480px, calc(100vw - 24px)); }
+  /* the phone's rounded corners and home bar */
+  .side-head { padding-top: max(10px, env(safe-area-inset-top)); }
+  .conv-head { padding-top: env(safe-area-inset-top); height: calc(64px + env(safe-area-inset-top)); }
+  .composer, .readonly { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .list { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  @media (max-width: 760px) {
+    .conv-head { height: calc(58px + env(safe-area-inset-top)); }
+    .composer { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+    /* new phone and skip time: full width under their button */
+    #newPop, #skipPop { left: 8px; right: 8px !important; width: auto !important; max-width: none; }
+    .attach-pop { left: 8px; right: 8px; min-width: 0; }
+  }
+  /* touch: finger-sized controls, 16px text in boxes so iOS does not zoom in */
+  @media (pointer: coarse), (max-width: 760px) {
+    .search input, .composer input, .pop input[type=text], .pop select { font-size: 16px; }
+    .search { height: 44px; }
+    .pop select { height: 44px; }
+    .pop input[type=text] { height: 44px; }
+    .ib, .new { width: 44px; height: 44px; }
+    .chip { height: 40px; padding: 0 14px; }
+    .pill { height: 44px; }
+    .pill.sm { height: 40px; padding: 0 14px; }
+    .skips button { height: 44px; }
+    .upnext .t button { min-height: 40px; padding: 4px 10px; }
+    .menu-it { min-height: 52px; }
+    .opt { min-height: 52px; }
+    .btns button { height: 44px; }
+    .composer .box { min-height: 46px; }
+    .send { width: 46px; height: 46px; }
+  }
 </style>
 </head>
 <body>
@@ -473,12 +517,39 @@ function welcome() {
     el('div', { class: 'foot' }, svg(ICO.lock, '0 0 24 24', 'i'), 'Simulated numbers only. Nothing is sent to real phones.'))));
 }
 
+const onePane = matchMedia('(max-width: 760px)'); // phones: chat list or one chat, not both
+const touch = matchMedia('(pointer: coarse)');
+// Touch screens: size the app to the part of the screen above the on-screen keyboard (iOS Safari
+// keeps 100dvh at full height under the keyboard), so the message box stays in view while typing.
+if (window.visualViewport && touch.matches) {
+  const vv = window.visualViewport;
+  const fit = () => {
+    if (Math.abs(vv.scale - 1) > 0.01) return; // pinch-zoomed: leave the layout alone
+    const box = document.querySelector('.msgs');
+    const atEnd = box && box.scrollHeight - box.scrollTop - box.clientHeight < 40; // reading the latest messages
+    document.documentElement.style.setProperty('--app-h', `${Math.round(vv.height)}px`);
+    if (atEnd) box.scrollTop = box.scrollHeight; // keyboard opened: the latest messages stay in view
+    if (scrollY || vv.offsetTop) scrollTo(0, 0);
+  };
+  document.documentElement.classList.add('vv');
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+}
+// Phone: the open chat is its own step in the browser history, so the phone's Back button returns to
+// the chat list. The token tells this page's step apart from one left over from before a reload.
+const navToken = Math.random().toString(36).slice(2);
+let chatEntry = false;
+if (history.state?.simChat) history.replaceState(null, '');
+function closeChat() { state.active = null; welcome(); renderList(); }
+function leaveChat() { if (chatEntry) history.back(); else closeChat(); }
+addEventListener('popstate', () => { if (chatEntry && history.state?.simChat !== navToken) { chatEntry = false; if (state.active) closeChat(); } });
+
 function openChat(phone) {
   const p = state.phones.get(phone);
   if (!p) return;
   state.active = phone;
   p.unread = 0;
   localStorage.setItem('sim.active', phone);
+  if (onePane.matches && !chatEntry) { history.pushState({ simChat: navToken }, ''); chatEntry = true; }
   document.getElementById('app').classList.add('chat-open');
   const msgs = el('div', { class: 'msgs' });
   const stream = el('div', { class: 'stream' });
@@ -507,7 +578,7 @@ function openChat(phone) {
   const sim = p.c.channel === 'sim';
   document.getElementById('conv').replaceChildren(
     el('header', { class: 'conv-head' },
-      el('button', { class: 'ib back', 'aria-label': 'Back to chats', onclick: () => { state.active = null; welcome(); renderList(); } }, svg(ICO.back)),
+      el('button', { class: 'ib back', 'aria-label': 'Back to chats', onclick: leaveChat }, svg(ICO.back)),
       avatar(p.c.display_name, phone, 'sm'),
       el('div', { class: 't' }, el('b', {}, p.c.display_name || fmtPhone(phone)), el('small', {}, fmtPhone(phone), el('span', { class: 'with' }, ' · chatting with the Household Agent'))),
       el('span', { class: 'simtag' }, sim ? 'Simulated phone' : 'Real WhatsApp')),
@@ -521,7 +592,7 @@ function openChat(phone) {
   for (const m of p.msgs) appendMessage(p, m);
   msgs.scrollTop = msgs.scrollHeight;
   renderList(); renderChips();
-  input.focus();
+  if (!touch.matches) input.focus(); // on a phone, the keyboard opens only when the box is tapped
 }
 
 /** Simulator only: a made-up picture for the step the agent last asked for, so photo steps can be completed in a demo. */

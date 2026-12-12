@@ -88,7 +88,7 @@ const page = (msg = '', noAdmins = false) => `<!DOCTYPE html><html lang="en"><he
 --card:0 0 2px rgba(0,0,0,.24),0 2px 12px rgba(0,0,0,.02),0 4px 16px rgba(0,0,0,.02),0 4px 48px rgba(0,0,0,.02)}
 html,body{height:100%}
 body{margin:0;font:400 13px/20px var(--font);letter-spacing:-.01em;color:var(--ink);background:#0a0a0a;-webkit-font-smoothing:antialiased;padding:4px}
-.panel{min-height:calc(100vh - 8px);background:#faf9f6;border-radius:16px;display:flex;overflow:hidden}
+.panel{min-height:calc(100vh - 8px);min-height:calc(100dvh - 8px);background:#faf9f6;border-radius:16px;display:flex;overflow:hidden}
 /* left: the form */
 .side{flex:1;display:flex;flex-direction:column;padding:28px 40px}
 .legal{justify-content:center}
@@ -170,7 +170,9 @@ form>*:nth-child(2){animation-delay:.04s}form>*:nth-child(3){animation-delay:.08
 .show-in>*{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}.show-in>*:nth-child(2){animation-delay:.06s}.show-in>*:nth-child(3){animation-delay:.12s}.show-in>*:nth-child(4){animation-delay:.18s}
 }
 /* Phones: 16px text so the browser does not zoom into the boxes; bigger tap targets */
-@media (max-width:600px){label.f input{height:46px;font-size:16px!important}.go{height:48px;font-size:15px}.chk input{width:20px;height:20px}.row{flex-wrap:wrap}form{padding:28px 0}.legal{text-align:center;justify-content:center}}</style></head><body>
+@media (max-width:600px){label.f input{height:46px;font-size:16px!important}.go{height:48px;font-size:15px}.chk input{width:20px;height:20px}.row{flex-wrap:wrap}form{padding:28px 0}.legal{text-align:center;justify-content:center}}
+/* Touch screens (phones and tablets): 16px text in boxes so iOS does not zoom in, finger-sized controls */
+@media (pointer:coarse){label.f input{height:46px;font-size:16px!important}.go{height:48px}.eye{height:36px;bottom:5px}.chk{min-height:44px}.chk input{width:20px;height:20px}.link{min-height:44px;padding:0 4px}}</style></head><body>
 <div class="panel">
 <div class="side">
 <div class="brand"><img class="logo" src="/brand/logo.png" alt="" width="32" height="32"><span>${BRAND}<small>Admin dashboard</small></span></div>

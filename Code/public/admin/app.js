@@ -594,8 +594,17 @@ async function init() {
   addEventListener('scroll', () => { if (desktop.matches && (scrollX || scrollY)) scrollTo(0, 0); }, { passive: true });
   const main = document.getElementById('main');
   main.addEventListener('scroll', () => document.getElementById('topbar').classList.toggle('scrolled', main.scrollTop > 4), { passive: true });
-  document.getElementById('menuBtn').addEventListener('click', () => { document.body.classList.remove('rail'); document.body.classList.toggle('nav-open'); });
-  document.getElementById('scrim').addEventListener('click', () => document.body.classList.remove('nav-open'));
+  addEventListener('scroll', () => { if (!desktop.matches) document.getElementById('topbar').classList.toggle('scrolled', scrollY > 4); }, { passive: true }); // phones scroll the page
+  // Phones and portrait tablets: the menu is a drawer. Esc, the dark backdrop, choosing a page or
+  // widening the window past 860px closes it; the button says whether it is open.
+  const menuBtn = document.getElementById('menuBtn');
+  const setDrawer = (open) => { document.body.classList.toggle('nav-open', open); menuBtn.setAttribute('aria-expanded', String(open)); menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); };
+  menuBtn.setAttribute('aria-controls', 'side'); menuBtn.setAttribute('aria-expanded', 'false');
+  menuBtn.addEventListener('click', () => { document.body.classList.remove('rail'); setDrawer(!document.body.classList.contains('nav-open')); });
+  document.getElementById('scrim').addEventListener('click', () => setDrawer(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('nav-open')) { setDrawer(false); menuBtn.focus(); } });
+  desktop.addEventListener('change', () => { if (desktop.matches) setDrawer(false); });
+  new MutationObserver(() => { if (!document.body.classList.contains('nav-open')) menuBtn.setAttribute('aria-expanded', 'false'); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   const s = await api('/admin/api/settings');
   setupProfileMenu(String(s.me).replace(/^admin:/, ''));
   showClock(s.clock);

@@ -232,12 +232,13 @@ function spyMenu() {
   const main = document.getElementById('main');
   const links = [...root.querySelectorAll('.set-nav a')];
   const onScroll = () => {
-    if (!root.isConnected) return main.removeEventListener('scroll', onScroll);
+    if (!root.isConnected || (links[0] && !links[0].isConnected)) { main.removeEventListener('scroll', onScroll); removeEventListener('scroll', onScroll); return; }
     let cur = links[0];
     for (const a of links) { const sct = document.getElementById(`set-${a.dataset.sec}`); if (sct && sct.getBoundingClientRect().top < 140) cur = a; }
     links.forEach((a) => a.classList.toggle('on', a === cur));
   };
   main.addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('scroll', onScroll, { passive: true }); // phones and portrait tablets scroll the page, not the panel
   onScroll();
 }
 

@@ -1498,3 +1498,83 @@ body.rail #side a.sub { visibility: hidden; }
 .dc-ask button { justify-self: start; }
 
 .pdf-file{display:grid;place-items:center;width:100%;aspect-ratio:4/3;background:#f4f1ea;border-radius:8px;font-weight:600;color:#7a4b12;text-align:center}
+
+/* ================= Tablets and phones (Dec 2026) =================
+   Heights follow the visible screen (100dvh shrinks with the phone's toolbars), and on touch screens
+   every control is big enough for a finger (about 44px) with 16px text in boxes so iOS does not zoom in.
+   A mouse on a desktop (pointer: fine, wider than 860px) sees no change. */
+@supports (height: 100dvh) {
+  dialog.dlg { max-height: calc(100dvh - 48px); }
+  dialog.sheet { height: calc(100dvh - 48px); }
+  dialog.palette { margin-top: 12dvh; max-height: 70dvh; }
+  .split > :last-child { max-height: calc(100dvh - 88px); }
+  .scroll { max-height: calc(100dvh - 200px); }
+  .chat { max-height: calc(100dvh - 300px); }
+  @media (max-width: 1100px) { .scroll { max-height: 60dvh; } }
+  @media (max-width: 860px) {
+    main { min-height: 100dvh; }
+    aside { height: 100dvh; }
+  }
+  @media (max-width: 640px) {
+    dialog.dlg { max-height: 100dvh; }
+    dialog.sheet { height: 100dvh; }
+  }
+}
+@media (max-width: 860px) {
+  /* the drawer: the page behind it does not scroll, and the drawer clears the phone's home bar */
+  body.nav-open { overflow: hidden; }
+  aside { width: min(300px, 86vw); flex-basis: auto; padding-bottom: env(safe-area-inset-bottom); }
+  .topbar { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); gap: 6px; }
+  .topbar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #tools { min-width: 0; }
+}
+@media (pointer: coarse), (max-width: 860px) {
+  /* text boxes: 16px so iOS Safari does not zoom in when one is tapped */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea, .nav-search input, .pal-head input, .mini-in { font-size: 16px !important; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select { min-height: 44px; }
+  .filterbar input[type=search], .filterbar input[type=text] { height: 40px; min-height: 40px; }
+  .filterbar select { height: 40px; }
+  .filterbar { min-height: 48px; }
+  .mini-in { height: 40px !important; min-height: 40px !important; }
+  input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
+  label.check, .switch { min-height: 44px; }
+  /* buttons and links you tap */
+  button, .btn { height: 40px; padding: 8px 14px; font-size: 13px; }
+  button.small, .checklist .btn.small { height: 36px; padding: 6px 12px; }
+  button.icon, .menu-btn, .rail-btn, .dlg-head button.icon { width: 44px; height: 44px; flex: 0 0 44px; padding: 0; }
+  .dlg-foot button, .dc-actions button { height: 44px; }
+  #tools > a, #tools > button { height: 40px !important; min-height: 40px !important; }
+  #tools > a:not(.btn) { height: 40px; }
+  .tab, .tab-ind { height: 40px; }
+  .chip { min-height: 36px; }
+  a.chip { min-height: 40px; }
+  .toast-act { height: 36px; }
+  /* menu, settings sections, search results */
+  #side a[data-id] { height: 44px; }
+  #side a.sub { height: 40px; }
+  #side a.sub .branch { top: -12px; height: 31px; }
+  nav.searching a.sub.collapsed { height: 40px; }
+  .me-menu a, .me-menu button { height: 44px; }
+  .set-nav a { height: 44px; }
+  .topbar .top-search { height: 44px; }
+  .pal-item { min-height: 48px; }
+  .who-btn { min-height: 44px; }
+  .status-list a.v { display: inline-flex; align-items: center; min-height: 40px; }
+}
+@media (max-width: 860px) {
+  .topbar .top-search { flex: 0 0 44px; width: 44px; }
+}
+@media (max-width: 560px) {
+  /* phone lists are stacked cards: they scroll with the page, not in a box of their own */
+  .scroll:has(> table.list) { max-height: none; overflow: visible; overflow-x: clip; }
+  /* long codes and references wrap inside their card instead of sticking out */
+  :is(#page, .dlg) table.list > tbody > tr > td { overflow-wrap: anywhere; }
+  :is(#page, .dlg) table.list .act { grid-template-columns: 8px minmax(0, 1fr); }
+  :is(#page, .dlg) table.list .act small, :is(#page, .dlg) table.list code.ref, :is(#page, .dlg) table.list .kv-chip { word-break: break-all; white-space: normal; max-width: 100%; }
+}
+@media (min-width: 861px) and (max-width: 1180px) {
+  /* landscape tablets: the page buttons stay on one line; the search box gives up the room */
+  #tools { flex-wrap: nowrap; }
+  .topbar .top-search { min-width: 120px; }
+  .topbar .top-search kbd { display: none; }
+}
