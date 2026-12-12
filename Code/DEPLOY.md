@@ -96,6 +96,7 @@ In Meta's webhook settings use `https://YOUR-APP.vercel.app/webhook` with your `
 - **PDF property sheets** are printed with Microsoft Edge, which Vercel does not have. Making a sheet shows an error on the live demo. Use the local app for sheets.
 - **Settings page**: saving is turned off. Change values in Vercel → Settings → Environment Variables, then redeploy.
 - **Timers** run within about a minute of being due, not to the second.
+- **Region**: the function runs in Tokyo (`hnd1`), next to the Supabase project. If your Supabase project is elsewhere, set `FUNCTION_REGION` in Vercel (e.g. `bom1` for Mumbai) and redeploy; the dashboard's Function Region setting does not apply to this build.
 - **Free limits.** Each open simulator or dashboard tab keeps a live connection, which uses Vercel's free function hours. Close the tabs when you are not demoing. Supabase pauses a free project after 7 days with no activity: open the dashboard and click **Restore** to wake it.
 - Vercel's free (Hobby) plan is for non-commercial use: fine for a demo, not for the real launch.
 

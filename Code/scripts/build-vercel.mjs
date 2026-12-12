@@ -41,6 +41,10 @@ writeFileSync(path.join(func, '.vc-config.json'), JSON.stringify({
   shouldAddHelpers: false,
   supportsResponseStreaming: true,
   maxDuration: 60,
+  // Run next to the database: every request makes several queries, so distance adds up fast.
+  // The Supabase project is in Tokyo (ap-northeast-1) = Vercel hnd1. A prebuilt function like this one
+  // ignores the dashboard's Function Region setting, so it is set here. Change with FUNCTION_REGION.
+  regions: [process.env.FUNCTION_REGION || 'hnd1'],
 }, null, 2));
 
 writeFileSync(path.join(out, 'config.json'), JSON.stringify({
