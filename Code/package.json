@@ -16,6 +16,7 @@
     "migrate": "tsx src/db/migrate.ts",
     "admin": "tsx src/scripts/admin.ts",
     "demo": "tsx src/scripts/demo.ts",
+    "demo:to-live": "tsx src/scripts/demo-to-live.ts",
     "test": "tsx --test --test-concurrency=4 tests/*.test.ts",
     "tunnel": "cloudflared tunnel --url http://127.0.0.1:3001",
     "restore": "tsx src/scripts/restore.ts"

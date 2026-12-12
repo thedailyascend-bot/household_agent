@@ -90,9 +90,23 @@ In Meta's webhook settings use `https://YOUR-APP.vercel.app/webhook` with your `
 
 ---
 
+## 6. Load your demo data (and reset it before a demo)
+
+Your demo data (members, listings with photos, requests, leads) is in the local demo database `Code/demo-data`, the one `npm run demo -- start` uses. It is never on GitHub. To copy it into the live database, in the `Code` folder, with `DATABASE_URL` pointing at Supabase (in `.env` or in the terminal):
+
+```powershell
+npm run demo:to-live
+```
+
+```powershell
+npm run demo:to-live -- --yes
+```
+
+The first command only shows what would be copied. The second replaces the live data with the demo data, all in one go (if anything fails, the live data stays as it was). Your live admin logins are kept, and the demo's admins are added with their own passwords. Stop the local demo server first. Run it again any time to put the live demo back to this state, for example after a rehearsal.
+
 ## What works differently on the live demo
 
-- **Uploaded photos and PDFs are temporary.** Vercel's disk is wiped between runs, so a photo sent in the simulator may disappear later. Chat, requests, members and everything else in the database stays.
+- **Photos and PDFs are kept in the database** (table `stored_files`) as well as on disk, because Vercel's disk is wiped between runs. Each server instance restores them when it starts and saves new ones after each request, so nothing extra is needed.
 - **PDF property sheets** are printed with Microsoft Edge, which Vercel does not have. Making a sheet shows an error on the live demo. Use the local app for sheets.
 - **Settings page**: saving is turned off. Change values in Vercel → Settings → Environment Variables, then redeploy.
 - **Timers** run within about a minute of being due, not to the second.

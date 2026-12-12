@@ -19,6 +19,7 @@ import { ensureRetentionScheduled } from './privacy/retention.js';
 import { ensureMonthlyScheduled } from './reports/monthly.js';
 import { ensureWeeklyScheduled } from './members/weekly.js';
 import { ensureBackupScheduled } from './ops/backup.js';
+import { pullStoredFiles, saveStoredFiles } from './ops/fileStore.js';
 import { ensureRateScheduled } from './ops/rate.js';
 import { reportsAdminRouter } from './admin/reports.js';
 import { billingAdminRouter } from './admin/billing.js';
@@ -146,16 +147,19 @@ export function createVercelApp(): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', true);
-  app.use(async (_req, _res, next) => {
+  app.use(async (req, _res, next) => {
     try {
       await initServerless();
       await loadClock(); // a time-skip made on another instance moves this one's clock too
+      // photos and documents: this instance's empty disk catches up with the database (not for the
+      // dashboard's own scripts, styles and logo, which come with the app)
+      if (!/^\/(brand\/|admin\/.*\.(js|css)$)/.test(req.path)) await pullStoredFiles();
       next();
     } catch (e) { next(e); }
   });
   app.use((req, res, next) => {
-    // after each page or API call (not for scripts, styles and pictures), run any timers that are due
-    if (!/\.\w+$/.test(req.path)) res.on('finish', () => background(runDueJobs(), 'Due jobs'));
+    // after each page or API call (not for scripts, styles and pictures): save new files, run due timers
+    if (!/\.\w+$/.test(req.path)) res.on('finish', () => background(saveStoredFiles().then(() => runDueJobs()), 'After request'));
     next();
   });
   app.get('/health', (_req, res) => res.json({ ok: true }));
