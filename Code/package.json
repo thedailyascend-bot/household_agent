@@ -1,0 +1,43 @@
+{
+  "name": "household-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "build:vercel": "node scripts/build-vercel.mjs",
+    "vercel-build": "node scripts/build-vercel.mjs",
+    "check:setup": "tsx src/scripts/check-setup.ts",
+    "migrate": "tsx src/db/migrate.ts",
+    "admin": "tsx src/scripts/admin.ts",
+    "demo": "tsx src/scripts/demo.ts",
+    "test": "tsx --test --test-concurrency=4 tests/*.test.ts",
+    "tunnel": "cloudflared tunnel --url http://127.0.0.1:3001",
+    "restore": "tsx src/scripts/restore.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-postgis": "^0.3.1",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/pngjs": "^6.0.5",
+    "@types/qrcode": "^1.5.6",
+    "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

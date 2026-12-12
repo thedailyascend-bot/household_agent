@@ -1,0 +1,30 @@
+// Loads every feature module so it registers its commands, flows and job handlers.
+// Each phase adds its modules here.
+import './privacy/consent.js';
+import './privacy/retention.js';
+import './flows/register.js';
+import './services/engine.js';
+import './flows/service.js';
+import './services/shops.js';
+import './property/listings.js';
+import './flows/property.js';
+import './conversation/actions.js';
+import './members/profilePhoto.js';
+import './services/waitlist.js';
+import './services/requestChanges.js';
+import './members/duty.js';
+import './members/weekly.js';
+import './property/alerts.js';
+import './ops/backup.js';
+import './ops/rate.js';
+import './safety/reports.js';
+import './safety/score.js';
+import './safety/followup.js';
+import './safety/complain.js';
+import './conversation/smallTalk.js';
+import './members/account.js';
+import './employment/hire.js';
+import './property/leadFollowup.js';
+import './reports/monthly.js';
+import './billing/announce.js';
+import './billing/chat.js';
