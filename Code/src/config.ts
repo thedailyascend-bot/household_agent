@@ -40,6 +40,9 @@ function build() {
   siteUrl,
   /** Public privacy policy page: PRIVACY_POLICY_URL, else PUBLIC_SITE_URL + /privacy. */
   privacyUrl: str('PRIVACY_POLICY_URL') || (siteUrl ? `${siteUrl}/privacy` : ''),
+  /** Tamil privacy policy and terms page, linked from the Tamil consent notice: PRIVACY_POLICY_URL_TA, else
+   *  PUBLIC_SITE_URL + /privacy/ta (a placeholder until the lawyer-reviewed Tamil text exists), else the English one. */
+  privacyUrlTa: str('PRIVACY_POLICY_URL_TA') || (siteUrl ? `${siteUrl}/privacy/ta` : '') || str('PRIVACY_POLICY_URL'),
   /** Business details shown on the website (Razorpay and DigiLocker ask for them). Never invented. */
   company: {
     legalName: str('COMPANY_LEGAL_NAME'),

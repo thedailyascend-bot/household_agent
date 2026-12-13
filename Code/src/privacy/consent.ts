@@ -1,4 +1,5 @@
-// DPDP Act: consent notice in plain Tamil and English before anything else, 18+ confirmation,
+// DPDP Act: a short consent notice in the person's language (Tamil or English) before anything else, with a link
+// to the full policy and terms in that language, 18+ confirmation,
 // DELETE MY DATA that really deletes, and the grievance officer's details (PDF p4).
 // DRAFT wording: the lawyer reviews the notice before launch.
 import { audit } from '../audit.js';
@@ -8,8 +9,9 @@ import { getDb } from '../db/index.js';
 import { registerChoice, registerCommand, route, setConsentGate, norm, type Ctx } from '../conversation/router.js';
 import { setLang } from '../messaging/contacts.js';
 import { deleteContactData } from './delete.js';
-import { CONSENT_VERSION, RETENTION } from './policy.js';
-import { NOTICE_DAYS } from '../billing/rules.js';
+import { CONSENT_VERSION } from './policy.js';
+import type { Lang } from '../i18n.js';
+import { LIMITS } from '../messaging/validate.js';
 
 const grievanceLine = (lang: 'en' | 'ta') => {
   const { name, email } = config.grievance;
@@ -17,70 +19,124 @@ const grievanceLine = (lang: 'en' | 'ta') => {
   return email ? `${name} (${email})` : name;
 };
 
-/** English and Tamil, sent as two messages so each stays well under WhatsApp's 4,096-character limit. */
-export function consentNoticeParts(): [string, string] {
-  const policy = config.privacyUrl;
-  const en = [
+/**
+ * The short notice, in one language: what we keep and why, who sees it, the rights, and a link to the full
+ * policy and terms in that language. The full text is on the website, never pasted into the chat.
+ */
+export function consentNotice(lang: Lang): string {
+  const policy = lang === 'ta' ? config.privacyUrlTa || config.privacyUrl : config.privacyUrl;
+  const lines = lang === 'en' ? [
     `*${config.agentName}: before we start*`,
-    'We keep: your phone number, your messages and any location you share. If you join as a worker, shop, broker or owner, also your name, year of birth, ID photo and selfie. ' +
-      `ID photos are deleted ${RETENTION.idPhotosAfterDecisionDays} days after checking; only the result is kept. We never store your Aadhaar number.`,
-    'Why: to connect you with ID-verified workers, shops and property owners near you. Before a match, others see only your area. After a match, your name, number and location are shared with the other side of that match only (the worker, shop or owner who takes your request, or the customer if you are a member). We never sell your data.',
-    'If you are a member: customers rate you and can report problems; this sets your score and can lead to warnings, strikes or a pause. If your number is paused and you delete your data, a coded record (not your number) keeps it from rejoining until the pause would have ended.',
-    `Payments: customers never pay. Members pay only after ${NOTICE_DAYS} days' notice. We record what you paid and your wallet balance; card and UPI details stay with the payment company, never with us. Payment records are kept as tax law requires, even after you delete your data, but without your name or number.`,
-    `Your rights: send DELETE MY DATA anytime to erase your data. Questions or complaints: ${grievanceLine('en')}. You can also complain to the Data Protection Board of India.`,
-    policy ? `Full policy: ${policy}` : '',
-    'By tapping I agree, you confirm you are 18 or older.',
-  ];
-  const ta = [
+    'To connect you with ID-verified workers, shops and house owners near you, we keep your phone number, your messages and any location you share. ' +
+      'If you join as a member, also your name, year of birth, ID photo and selfie. We never store your Aadhaar number.',
+    'Your details go only to the person you are matched with. We never sell your data.',
+    `Send DELETE MY DATA anytime to erase your data. Questions or complaints: ${grievanceLine('en')}. You can also complain to the Data Protection Board of India.`,
+    policy ? `Privacy policy and terms: ${policy}` : '',
+    `Tap I agree if you are 18 or older and accept ${policy ? 'them' : 'this'}.`,
+  ] : [
     `*${config.agentName}: தொடங்கும் முன்*`,
-    'நாங்கள் சேமிப்பவை: உங்கள் தொலைபேசி எண், செய்திகள், நீங்கள் பகிரும் இருப்பிடம். வேலையாள், கடை, புரோக்கர் அல்லது உரிமையாளராக சேர்ந்தால் உங்கள் பெயர், பிறந்த ஆண்டு, அடையாள அட்டை புகைப்படம், செல்ஃபி. ' +
-      `அடையாள புகைப்படங்கள் சரிபார்த்த ${RETENTION.idPhotosAfterDecisionDays} நாட்களில் நீக்கப்படும்; முடிவு மட்டுமே வைக்கப்படும். உங்கள் ஆதார் எண்ணை நாங்கள் ஒருபோதும் சேமிப்பதில்லை.`,
-    'ஏன்: அருகிலுள்ள அடையாளம் சரிபார்க்கப்பட்ட வேலையாட்கள், கடைகள், வீட்டு உரிமையாளர்களுடன் உங்களை இணைக்க. பொருத்தம் ஆகும் முன் மற்றவர்களுக்கு உங்கள் பகுதி மட்டுமே தெரியும். பொருத்தம் ஆன பிறகு, உங்கள் பெயர், எண், இருப்பிடம் அந்தப் பொருத்தத்தின் மறுபக்கத்துடன் மட்டுமே பகிரப்படும் (உங்கள் கோரிக்கையை ஏற்கும் வேலையாள், கடை அல்லது உரிமையாளர்; நீங்கள் உறுப்பினர் என்றால் வாடிக்கையாளர்). உங்கள் தரவை நாங்கள் ஒருபோதும் விற்பதில்லை.',
-    'நீங்கள் உறுப்பினர் என்றால்: வாடிக்கையாளர்கள் உங்களை மதிப்பிடுவார்கள், பிரச்சனைகளைப் புகார் செய்யலாம்; இது உங்கள் மதிப்பெண்ணை அமைக்கும், எச்சரிக்கை, ஸ்ட்ரைக் அல்லது இடைநிறுத்தத்திற்கு வழிவகுக்கலாம். இடைநிறுத்தப்பட்ட எண்ணின் தரவை நீக்கினாலும், இடைநிறுத்தம் முடியும் வரை மீண்டும் சேர முடியாதபடி ஒரு குறியீட்டுப் பதிவு (உங்கள் எண் அல்ல) வைக்கப்படும்.',
-    `கட்டணம்: வாடிக்கையாளர்கள் ஒருபோதும் பணம் செலுத்துவதில்லை. உறுப்பினர்கள் ${NOTICE_DAYS} நாள் முன்னறிவிப்புக்குப் பிறகே செலுத்துவார்கள். நீங்கள் செலுத்தியதையும் உங்கள் வாலட் இருப்பையும் பதிவு செய்கிறோம்; கார்டு, UPI விவரங்கள் பணம் செலுத்தும் நிறுவனத்திடம் மட்டுமே இருக்கும், எங்களிடம் இல்லை. உங்கள் தரவை நீக்கிய பிறகும், வரிச் சட்டப்படி கட்டணப் பதிவுகள் வைக்கப்படும், ஆனால் உங்கள் பெயர் அல்லது எண் இல்லாமல்.`,
-    `உங்கள் உரிமைகள்: எப்போது வேண்டுமானாலும் DELETE MY DATA அனுப்பி உங்கள் தரவை நீக்கலாம். கேள்விகள் அல்லது புகார்கள்: ${grievanceLine('ta')}. இந்திய தரவு பாதுகாப்பு வாரியத்திடமும் புகார் செய்யலாம்.`,
-    policy ? `முழு கொள்கை: ${policy}` : '',
-    'ஒப்புக்கொள்கிறேன் என்பதைத் தட்டினால், உங்களுக்கு 18 வயது அல்லது அதற்கு மேல் என்பதை உறுதிப்படுத்துகிறீர்கள்.',
+    'அருகிலுள்ள அடையாளம் சரிபார்க்கப்பட்ட வேலையாட்கள், கடைகள், வீட்டு உரிமையாளர்களுடன் உங்களை இணைக்க, உங்கள் தொலைபேசி எண், செய்திகள், நீங்கள் பகிரும் இருப்பிடம் ஆகியவற்றை நாங்கள் சேமிக்கிறோம். ' +
+      'உறுப்பினராக சேர்ந்தால் உங்கள் பெயர், பிறந்த ஆண்டு, அடையாள அட்டை புகைப்படம், செல்ஃபி. உங்கள் ஆதார் எண்ணை நாங்கள் ஒருபோதும் சேமிப்பதில்லை.',
+    'உங்கள் விவரங்கள் உங்களுடன் பொருத்தப்பட்டவருக்கு மட்டுமே பகிரப்படும். உங்கள் தரவை நாங்கள் ஒருபோதும் விற்பதில்லை.',
+    `எப்போது வேண்டுமானாலும் DELETE MY DATA அனுப்பி உங்கள் தரவை நீக்கலாம். கேள்விகள் அல்லது புகார்கள்: ${grievanceLine('ta')}. இந்திய தரவு பாதுகாப்பு வாரியத்திடமும் புகார் செய்யலாம்.`,
+    policy ? `தனியுரிமைக் கொள்கை மற்றும் விதிமுறைகள்: ${policy}` : '',
+    `உங்களுக்கு 18 வயது அல்லது அதற்கு மேல் இருந்து, ${policy ? 'இவற்றை' : 'இதை'} ஏற்றுக்கொண்டால் ஒப்புக்கொள்கிறேன் என்பதைத் தட்டவும்.`,
   ];
-  return [en.filter(Boolean).join('\n\n'), ta.filter(Boolean).join('\n\n')];
+  return lines.filter(Boolean).join('\n\n');
 }
-export const consentNotice = (): string => consentNoticeParts().join('\n\n———\n\n');
 
-async function sendNotice(ctx: Ctx): Promise<void> {
-  for (const part of consentNoticeParts()) await ctx.reply(part);
+const AGREE: Record<Lang, [string, string]> = { en: ['I agree', "I don't agree"], ta: ['ஒப்புக்கொள்கிறேன்', 'வேண்டாம்'] };
+
+/** The notice with Agree / Don't agree, in one message when it fits WhatsApp's button-message limit. */
+async function sendNotice(ctx: Ctx, lang: Lang): Promise<void> {
+  const text = consentNotice(lang);
+  const buttons = [{ id: `consent:yes:${lang}`, title: AGREE[lang][0] }, { id: `consent:no:${lang}`, title: AGREE[lang][1] }];
+  if ([...text].length <= LIMITS.interactiveBody) return ctx.reply({ kind: 'buttons', text, buttons });
+  await ctx.reply(text);
+  await ctx.reply({ kind: 'buttons', text: lang === 'en' ? 'Do you agree?' : 'ஒப்புக்கொள்கிறீர்களா?', buttons });
+}
+
+/** First step for a new person who only said hi: pick the language of everything that follows. */
+async function askLanguage(ctx: Ctx): Promise<void> {
   await ctx.reply({
     kind: 'buttons',
-    text: 'Do you agree? / ஒப்புக்கொள்கிறீர்களா?',
-    buttons: [
-      { id: 'consent:yes:en', title: 'I agree' },
-      { id: 'consent:yes:ta', title: 'ஒப்புக்கொள்கிறேன்' },
-      { id: 'consent:no', title: 'No / வேண்டாம்' },
-    ],
+    text: `*${config.agentName}*\nWelcome! Please choose your language.\nவணக்கம்! உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்.`,
+    buttons: [{ id: 'consent:lang:en', title: 'English' }, { id: 'consent:lang:ta', title: 'தமிழ்' }],
   });
+}
+
+const GREETINGS = ['hi', 'hii', 'hiii', 'hai', 'hello', 'helo', 'hey', 'menu', 'start', 'vanakkam', 'vanakam', 'good morning', 'good evening', 'வணக்கம்', 'மெனு'];
+const isGreetingText = (text: string) => GREETINGS.includes(norm(text));
+const isGreeting = (i: any) => i?.kind === 'text' && isGreetingText(String(i.text ?? ''));
+/** Typed language names before consent pick the language, like the buttons. */
+const LANG_WORDS: Record<string, Lang> = { english: 'en', ஆங்கிலம்: 'en', tamil: 'ta', 'தமிழ்': 'ta', thamizh: 'ta', tamizh: 'ta' };
+
+// Common Tamil words written in English letters ("plumber venum", "fan odala"). Such a message could be read in
+// either script, so the person is asked to pick rather than guessed for.
+const TANGLISH = /\b(venum|venam|vendum|veenum|enaku|enakku|iruku|irukku|irukka|irukkaa|panna|pannanum|pannunga|panradhu|panrathu|odala|odalai|illa|illai|inniki|innaiku|naalaiki|naalaikku|evlo|evvalavu|kaasu|panam|veedu|veetla|vaadagai|vaadagaiku|sollunga|solunga|romba|konjam|unga|enga|epdi|eppadi|vaanganum|vaanga|kudunga|theriyuma|kadai|thanni|seri|vanakkam|nandri)\b/i;
+
+/** The language a first real message was written in: Tamil script is Tamil; English words are English;
+ *  Tanglish or no words at all: undefined (ask with the buttons). */
+export function detectLang(text: string): Lang | undefined {
+  if (/[஀-௿]/.test(text)) return 'ta';
+  if (!/[a-z]{2}/i.test(text)) return undefined;
+  if (TANGLISH.test(text)) return undefined;
+  return 'en';
 }
 
 export const hasConsent = (ctx: Ctx) => ctx.contact.consent_version === CONSENT_VERSION;
 
+/** Pre-consent language, kept in the conversation state while the notice waits for an answer. */
+const CONSENT_FLOW = 'consent';
+async function noticeIn(ctx: Ctx, lang: Lang): Promise<void> {
+  await setLang(ctx.phone, lang);
+  ctx.lang = lang;
+  await ctx.setState(CONSENT_FLOW, 'notice', { lang });
+  await sendNotice(ctx, lang);
+}
+
 setConsentGate(async (ctx) => {
   if (hasConsent(ctx)) return false;
-  // Keep what they sent (e.g. an "Available" tap) for a few minutes, to replay it after "I agree".
-  const { phone, channel, externalId, profileName, ...content } = ctx.inbound;
-  const db = await getDb();
-  await db.query('update contacts set pending_inbound = $2 where phone = $1',
-    [ctx.phone, JSON.stringify({ at: clock.now().getTime(), inbound: { ...content, phone, channel } })]);
-  await sendNotice(ctx);
+  const text = ctx.inbound.kind === 'text' ? ctx.text : '';
+  const named = text ? LANG_WORDS[norm(text)] : undefined;
+  // Keep what they sent (a question, an "Available" tap) to replay it after "I agree". A greeting or a language
+  // name is not kept, so it never replaces a question that is already waiting.
+  if (!named && !(text && isGreetingText(text))) {
+    const { phone, channel, externalId, profileName, ...content } = ctx.inbound;
+    const db = await getDb();
+    await db.query('update contacts set pending_inbound = $2 where phone = $1',
+      [ctx.phone, JSON.stringify({ at: clock.now().getTime(), inbound: { ...content, phone, channel } })]);
+  }
+  // Language: typed by name; else already picked for this notice; else known from an earlier consent;
+  // else read from a real first message. Otherwise ask.
+  const picked = ctx.state.flow === CONSENT_FLOW ? (ctx.state.data.lang as Lang | undefined) : undefined;
+  const lang = named ?? picked ?? (ctx.contact.consent_version ? ctx.contact.lang : undefined)
+    ?? (text && !isGreetingText(text) ? detectLang(text) : undefined);
+  if (lang) await noticeIn(ctx, lang);
+  else await askLanguage(ctx);
   return true;
 });
 
-const REPLAY_MS = 10 * 60_000;
+/** A question typed before consent is answered once they agree: kept for a day (retention deletes it after 2). */
+const REPLAY_TEXT_MS = 24 * 60 * 60_000;
+/** A tap (e.g. "Available" on a job alert) is time-bound: replayed only within 10 minutes. */
+const REPLAY_TAP_MS = 10 * 60_000;
 
 registerChoice('consent:', async (ctx, id) => {
+  if (id.startsWith('consent:lang:')) {
+    const lang: Lang = id === 'consent:lang:ta' ? 'ta' : 'en';
+    if (hasConsent(ctx)) { await setLang(ctx.phone, lang); ctx.lang = lang; await ctx.showMenu(); return; }
+    return noticeIn(ctx, lang);
+  }
   // An old notice tapped again after agreeing must not delete anyone: deletion is DELETE MY DATA (with a confirmation).
   if (hasConsent(ctx)) { await ctx.showMenu(); return; }
   // Someone who agreed to an EARLIER version and now says "No": that is a deletion, so confirm it first.
-  if (id === 'consent:no' && ctx.contact.consent_version) return askDelete(ctx);
-  if (id === 'consent:no') {
-    await ctx.reply('Okay. We have not kept your details. Send hi anytime if you change your mind.\n\nசரி. உங்கள் விவரங்களை நாங்கள் வைத்திருக்கவில்லை. மனம் மாறினால் எப்போது வேண்டுமானாலும் hi அனுப்பவும்.');
+  if (id.startsWith('consent:no') && ctx.contact.consent_version) return askDelete(ctx);
+  if (id.startsWith('consent:no')) {
+    const lang = id.endsWith(':ta') ? 'ta' : id.endsWith(':en') ? 'en' : undefined;
+    const en = 'Okay. We have not kept your details. Send hi anytime if you change your mind.';
+    const ta = 'சரி. உங்கள் விவரங்களை நாங்கள் வைத்திருக்கவில்லை. மனம் மாறினால் எப்போது வேண்டுமானாலும் hi அனுப்பவும்.';
+    await ctx.reply(lang === 'en' ? en : lang === 'ta' ? ta : `${en}\n\n${ta}`);
     await audit({ actor: ctx.contact.ref, action: 'consent.declined', subjectRef: ctx.contact.ref, data: { version: CONSENT_VERSION } });
     await deleteContactData(ctx.phone, { actor: 'system', reasonCode: 'consent_declined' });
     return;
@@ -92,14 +148,14 @@ registerChoice('consent:', async (ctx, id) => {
   ctx.lang = lang;
   ctx.contact.consent_version = CONSENT_VERSION;
   await audit({ actor: ctx.contact.ref, action: 'consent.given', subjectRef: ctx.contact.ref, data: { version: CONSENT_VERSION, lang, age18Confirmed: true } });
+  if (ctx.state.flow === CONSENT_FLOW) await ctx.clearState();
   const pending = (await db.query<{ p: any }>('select pending_inbound as p from contacts where phone = $1', [ctx.phone])).rows[0]?.p;
   await db.query('update contacts set pending_inbound = null where phone = $1', [ctx.phone]);
-  const replay = pending && clock.now().getTime() - Number(pending.at) < REPLAY_MS && !isGreeting(pending.inbound) ? pending.inbound : undefined;
-  if (replay) return route(replay); // e.g. the "Available" tap that the notice interrupted
+  const age = pending ? clock.now().getTime() - Number(pending.at) : Infinity;
+  const replay = pending && !isGreeting(pending.inbound) && age < (pending.inbound?.kind === 'text' ? REPLAY_TEXT_MS : REPLAY_TAP_MS) ? pending.inbound : undefined;
+  if (replay) return route(replay); // the first question, or the "Available" tap that the notice interrupted
   await ctx.showMenu();
 }, { beforeConsent: true });
-
-const isGreeting = (i: any) => i?.kind === 'text' && ['hi', 'hello', 'hey', 'menu', 'start', 'vanakkam', 'வணக்கம்'].includes(norm(String(i.text ?? '')));
 
 // DELETE MY DATA: works with or without consent, asks once, then really deletes.
 const DELETE_WORDS = ['delete my data', 'delete data', 'delete my details', 'என் தரவை நீக்கு', 'தரவை நீக்கு'];

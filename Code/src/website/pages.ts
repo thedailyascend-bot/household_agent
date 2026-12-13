@@ -37,8 +37,8 @@ const whatsapp = () => (config.agentWhatsAppNumber
 const grievance = () => `${val(config.grievance.name, 'GRIEVANCE_OFFICER_NAME')}, ${config.grievance.email
   ? `<a href="mailto:${esc(config.grievance.email)}">${esc(config.grievance.email)}</a>` : missing('GRIEVANCE_OFFICER_EMAIL')}`;
 
-function layout(path: string, title: string, body: string): string {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+function layout(path: string, title: string, body: string, lang: 'en' | 'ta' = 'en'): string {
+  return `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · ${esc(config.agentName)}</title>
 <style>
 body{font:16px/1.6 system-ui,sans-serif;color:#1d2327;background:#fbfbfa;margin:0}
@@ -179,7 +179,15 @@ const contact = () => layout('/contact', 'Contact', `
 <tr><th>Grievance officer</th><td>${grievance()}</td></tr></table>
 <p>Complaints about your data, a member, or a payment: send <b>GRIEVANCE</b> on WhatsApp, or write to the grievance officer.</p>`);
 
-const PAGES: Record<string, () => string> = { '/': home, '/pricing': pricing, '/privacy': privacy, '/terms': terms, '/refunds': refunds, '/shipping': shipping, '/contact': contact };
+// Tamil policy and terms (linked from the Tamil consent notice). PLACEHOLDER: no lawyer-reviewed Tamil text exists
+// yet, so this page says so and points to the English pages instead of carrying an unchecked translation.
+const privacyTa = () => layout('/privacy/ta', 'தனியுரிமைக் கொள்கை மற்றும் விதிமுறைகள்', `
+<p class="missing"><b>தமிழ் பதிப்பு தயாராகிக்கொண்டிருக்கிறது.</b> The Tamil version of the privacy policy and terms is not ready yet (placeholder).</p>
+<p>முழு தனியுரிமைக் கொள்கையும் விதிமுறைகளும் இப்போது ஆங்கிலத்தில் மட்டுமே உள்ளன:</p>
+<ul><li><a href="/privacy">Privacy policy (English)</a></li><li><a href="/terms">Terms of use (English)</a></li></ul>
+<p>கேள்விகள் அல்லது புகார்கள்: WhatsApp-இல் <b>GRIEVANCE</b> அனுப்பவும், அல்லது குறைதீர்ப்பு அதிகாரி: ${grievance()}.</p>`, 'ta');
+
+const PAGES: Record<string, () => string> = { '/': home, '/pricing': pricing, '/privacy': privacy, '/privacy/ta': privacyTa, '/terms': terms, '/refunds': refunds, '/shipping': shipping, '/contact': contact };
 
 export function websiteRouter(): Router {
   const r = express.Router();

@@ -1,6 +1,6 @@
 // Phase 11 tests: the public website on the webhook port (the pages Razorpay asks for + the privacy
 // policy), figures taken from the code's constants, missing business details shown (never invented),
-// values escaped, no cookies/forms, not on the local port; consent notice v4 with payments + policy link.
+// values escaped, no cookies/forms, not on the local port; short consent notice v5 with the policy link in the chosen language.
 Object.assign(process.env, {
   DATA_DIR: 'memory', DATABASE_URL: '', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '',
   META_APP_SECRET: 'test-app-secret', META_VERIFY_TOKEN: 'test-verify', META_PHONE_NUMBER_ID: '', META_ACCESS_TOKEN: '',
@@ -86,42 +86,60 @@ test('business details: shown when set (escaped), "not set yet" when missing —
   assert.equal(s.privacy.privacyPolicyUrl, 'https://example.in/privacy');
 });
 
-test('consent notice v4: payments and wallet in both languages, policy link from PUBLIC_SITE_URL', () => {
-  assert.equal(CONSENT_VERSION, '2026-12-v4');
-  const n = consentNotice();
-  assert.match(n, /Payments: customers never pay\. Members pay only after 30 days' notice/);
-  assert.match(n, /card and UPI details stay with the payment company/);
-  assert.match(n, /கட்டணம்: வாடிக்கையாளர்கள் ஒருபோதும் பணம் செலுத்துவதில்லை/);
-  assert.match(n, /Full policy: https:\/\/example\.in\/privacy/);
-  assert.match(n, /முழு கொள்கை: https:\/\/example\.in\/privacy/);
-  assert.doesNotMatch(n, /à®|Â·|â€/);
+test('consent notice v5: short, one language, policy and terms by link (English and Tamil pages)', () => {
+  assert.equal(CONSENT_VERSION, '2026-12-v5');
+  const en = consentNotice('en'), ta = consentNotice('ta');
+  assert.match(en, /never store your Aadhaar number/);
+  assert.match(en, /Data Protection Board of India/);
+  assert.match(en, /Privacy policy and terms: https:\/\/example\.in\/privacy\n/);
+  assert.match(en, /18 or older/);
+  assert.doesNotMatch(en, /[஀-௿]/); // English only
+  assert.match(ta, /ஆதார்/);
+  assert.match(ta, /தனியுரிமைக் கொள்கை மற்றும் விதிமுறைகள்: https:\/\/example\.in\/privacy\/ta/);
+  assert.doesNotMatch(ta, /Data Protection Board/); // Tamil only (DELETE MY DATA stays a typed command)
+  assert.doesNotMatch(en + ta, /à®|Â·|â€/);
+  assert.doesNotMatch(en, /Payments: customers never pay/); // the full text stays on the website
 });
 
-test('consent notice is sent as two messages (English, Tamil), each with room to spare even with long real details', async () => {
+test('Tamil policy page: a clear placeholder that points to the English policy, never an invented translation', async () => {
+  const r = await fetch(`${hook}/privacy/ta`);
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  assert.match(html, /<html lang="ta">/);
+  assert.match(html, /not ready yet \(placeholder\)/);
+  assert.match(html, /href="\/privacy"/);
+  assert.match(html, /href="\/terms"/);
+  const s = await (await fetch(`${base}/admin/api/settings`)).json();
+  assert.equal(s.privacy.privacyPolicyUrlTa, 'https://example.in/privacy/ta');
+});
+
+test('the notice fits one WhatsApp button message even with long real details, in both languages', async () => {
   const { config } = await import('../src/config.js');
-  const { consentNoticeParts } = await import('../src/privacy/consent.js');
-  const saved = { name: config.agentName, g: { ...config.grievance }, url: config.privacyUrl };
+  const { LIMITS } = await import('../src/messaging/validate.js');
+  const saved = { name: config.agentName, g: { ...config.grievance }, url: config.privacyUrl, ta: config.privacyUrlTa };
   const c = config as any;
-  Object.assign(c, { agentName: 'Ambattur Household Helper Services', privacyUrl: 'https://www.ambattur-household-helper-services.co.in/privacy' });
+  Object.assign(c, { agentName: 'Ambattur Household Helper Services', privacyUrl: 'https://www.ambattur-household-helper-services.co.in/privacy',
+    privacyUrlTa: 'https://www.ambattur-household-helper-services.co.in/privacy/ta' });
   Object.assign(c.grievance, { name: 'Dr. Annamalai Ramasubramanian Venkatesan', email: 'grievance.officer@ambattur-household-helper-services.co.in' });
   try {
-    const parts = consentNoticeParts();
-    assert.equal(parts.length, 2);
-    for (const p of parts) assert.ok(p.length <= 2500, `part is ${p.length} characters`);
-    assert.match(parts[0], /Dr\. Annamalai/);
-    assert.match(parts[1], /முழு கொள்கை: https:\/\/www\.ambattur/);
+    for (const lang of ['en', 'ta'] as const) {
+      const n = consentNotice(lang);
+      assert.ok([...n].length <= LIMITS.interactiveBody, `${lang} notice is ${[...n].length} characters`);
+      assert.match(n, /Dr\. Annamalai/);
+    }
   } finally {
-    Object.assign(c, { agentName: saved.name, privacyUrl: saved.url });
+    Object.assign(c, { agentName: saved.name, privacyUrl: saved.url, privacyUrlTa: saved.ta });
     Object.assign(c.grievance, saved.g);
   }
-  // A new contact really gets both parts, then the buttons.
+  // A new contact: "hi" gets the language buttons; "தமிழ்" gets the Tamil notice with its buttons, in one message.
   const post = (p: string, body: unknown) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const { phone } = await (await post('/sim/api/phones', { name: 'Notice reader' })).json();
   await post(`/sim/api/phones/${phone}/inbound`, { kind: 'text', text: 'hi' });
+  await post(`/sim/api/phones/${phone}/inbound`, { kind: 'choice', id: 'consent:lang:ta', title: 'தமிழ்' });
   const { getDb } = await import('../src/db/index.js');
   const out = (await (await getDb()).query<any>("select body from messages where phone = $1 and direction = 'out' order by id", [phone])).rows.map((r) => r.body);
-  assert.equal(out.length, 3);
-  assert.match(out[0].text, /^\*Household Agent: before we start\*/);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0].buttons.map((b: any) => b.title), ['English', 'தமிழ்']);
   assert.match(out[1].text, /^\*Household Agent: தொடங்கும் முன்\*/);
-  assert.equal(out[2].buttons[0].id, 'consent:yes:en');
+  assert.deepEqual(out[1].buttons.map((b: any) => b.id), ['consent:yes:ta', 'consent:no:ta']);
 });

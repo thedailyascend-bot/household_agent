@@ -1,7 +1,7 @@
 // Privacy and trust rules in one place (PDF p4). Shown on the dashboard's Settings page.
 
 /** Bump when the consent notice text changes: everyone is asked again. */
-export const CONSENT_VERSION = '2026-12-v4'; // v2: what is shared after a match (Phase 3); v3: ratings, reports, block record (Phase 6); v4: payments + wallet, policy link from PUBLIC_SITE_URL (Phase 11)
+export const CONSENT_VERSION = '2026-12-v5'; // v2: what is shared after a match (Phase 3); v3: ratings, reports, block record (Phase 6); v4: payments + wallet, policy link from PUBLIC_SITE_URL (Phase 11); v5: short notice in one chosen language, full policy and terms by link
 
 /**
  * False "Available" from a shop (PDF p6: "costs you points"). Our defaults — the amount is in neither

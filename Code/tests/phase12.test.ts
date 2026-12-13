@@ -1,7 +1,7 @@
 // Phase 12: one end-to-end journey, driven ONLY through the simulator and the admin APIs (no SQL inserts;
 // SQL is used only to read ids and check results). It runs on an ON-DISK scratch database and restarts the
 // server mid-journey with timers pending, like a power cut during the demo.
-//   worker registers in chat -> admin approves -> customer agrees to consent v4 -> asks for a plumber
+//   worker registers in chat -> admin approves -> customer agrees to consent v5 -> asks for a plumber
 //   -> RESTART -> worker "Available" -> customer picks -> 24 h follow-up -> 5 stars
 //   -> second request auto-assigned -> billing announced -> 30 days -> category on, worker under 10x pays nothing
 import os from 'node:os';
@@ -80,15 +80,17 @@ test('1. a worker registers in the chat and an admin approves them on the dashbo
   assert.match(await lastText(worker), /ID Verified/);
 });
 
-test('2. a customer gets the v4 notice (English, Tamil, buttons), agrees, and asks for a plumber', async () => {
+test('2. a customer picks English, gets the short v5 notice with its buttons, agrees, and asks for a plumber', async () => {
   anitha = await newPhone('Anitha');
   await text(anitha, 'hi');
+  await tap(anitha, 'consent:lang:en');
   const first = await outs(anitha);
-  assert.equal(first.length, 3);
-  assert.match(JSON.stringify(first[0].body), /Payments: customers never pay/);
-  assert.match(JSON.stringify(first[1].body), /கட்டணம்/);
+  assert.equal(first.length, 2);
+  assert.deepEqual(first[0].body.buttons.map((b: any) => b.id), ['consent:lang:en', 'consent:lang:ta']);
+  assert.match(first[1].body.text, /before we start[\s\S]*18 or older and accept this\./); // no website address set here, so no link
+  assert.deepEqual(first[1].body.buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en']);
   await tap(anitha, 'consent:yes:en');
-  assert.equal((await q<any>('select consent_version from contacts where phone = $1', [anitha]))[0].consent_version, '2026-12-v4');
+  assert.equal((await q<any>('select consent_version from contacts where phone = $1', [anitha]))[0].consent_version, '2026-12-v5');
   await text(anitha, 'pipe leak now in Ambattur OT');
   const r = (await q<any>('select id, status from requests where seeker_phone = $1', [anitha]))[0];
   requestId = Number(r.id);

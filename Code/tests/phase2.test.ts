@@ -81,12 +81,14 @@ let workerId = 0;
 test('privacy notice comes before anything; menu choices are blocked until consent', async () => {
   customer = (await (await post('/sim/api/phones', { name: 'Anitha' })).json()).phone;
   await text(customer, 'hi');
-  const notice = (await outs(customer)).slice(0, 2).map((m: any) => m.body.text).join(' '); // English, then Tamil
+  await tap(customer, 'consent:lang:en');
+  const notice = (await lastOut(customer)).body.text;
   assert.match(notice, /never store your Aadhaar number/);
-  assert.match(notice, /ஆதார்/);
   assert.match(notice, /18 or older/);
+  await tap(customer, 'consent:lang:ta');
+  assert.match((await lastOut(customer)).body.text, /ஆதார்/);
   await tap(customer, 'menu:service');
-  assert.equal((await lastOut(customer)).body.buttons[0].id, 'consent:yes:en'); // notice again, not the service
+  assert.equal((await lastOut(customer)).body.buttons[0].id, 'consent:yes:ta'); // notice again (in the picked language), not the service
   await tap(customer, 'consent:yes:ta');
   // The "Find a worker" tap that the notice interrupted is carried out after agreeing, in Tamil.
   assert.match((await lastOut(customer)).body.text, /உங்களுக்கு என்ன வேண்டும்/);

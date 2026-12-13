@@ -172,7 +172,7 @@ async function draw() {
       editCard('business'),
       editCard('company', el('p', { class: 'f-help', style: 'margin:12px 0 0' }, s.website.missing.length ? `Still missing for the website: ${s.website.missing.join(', ')}. ` : 'Website details complete. ',
         el('a', { href: s.website.preview, target: '_blank' }, 'Preview the website ↗'))),
-      editCard('privacy', kv([['Privacy policy page', s.privacy.privacyPolicyUrl ?? el('span', { class: 'muted' }, 'no address yet (set the website address)')], ['Consent notice version', s.privacy.consentVersion]], 'kv small ro')),
+      editCard('privacy', kv([['Privacy policy page', s.privacy.privacyPolicyUrl ?? el('span', { class: 'muted' }, 'no address yet (set the website address)')], ['Tamil policy page', s.privacy.privacyPolicyUrlTa ?? el('span', { class: 'muted' }, 'no address yet (set the website address)')], ['Consent notice version', s.privacy.consentVersion]], 'kv small ro')),
       editCard('whatsapp', kv([['Status', status(s.integrations.whatsapp)]], 'kv small ro')),
       editCard('ai', kv([['Status', status(s.integrations.ai)]], 'kv small ro')),
       section('aiuse', 'AI usage and limits', 'What the AI (Haiku only) costs, and the limits it must stay within. Over a limit, the chat keeps working without AI.', aiUsageSection()),

@@ -48,6 +48,7 @@ export const SECTIONS: { id: string; title: string; description: string; fields:
       { key: 'CONTACT_PHONE', label: 'Contact phone', placeholder: '+91 98765 43210', check: len(20) },
       { key: 'PUBLIC_SITE_URL', label: 'Website address', kind: 'url', placeholder: 'https://yourdomain.in', help: 'The privacy link in the consent notice becomes this address + /privacy.', check: url },
       { key: 'PRIVACY_POLICY_URL', label: 'Privacy policy address', kind: 'url', help: 'Only if the policy lives somewhere other than the website above.', check: url },
+      { key: 'PRIVACY_POLICY_URL_TA', label: 'Tamil privacy policy address', kind: 'url', help: 'Linked from the Tamil consent notice. Empty: the website address + /privacy/ta.', check: url },
     ],
   },
   {

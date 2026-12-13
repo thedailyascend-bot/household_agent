@@ -47,12 +47,14 @@ async function until(check: () => Promise<boolean>, ms = 3000) {
 
 let sim = '';
 
-test('simulator: "hi" gets the privacy notice first, then the bilingual main menu', async () => {
+test('simulator: "hi" gets the language buttons, then the privacy notice, then the main menu', async () => {
   const c = await (await post(`${local}/sim/api/phones`, { name: 'Test customer' })).json();
   sim = c.phone;
   assert.match(sim, /^9190000\d{5}$/);
   await say(sim, { kind: 'text', text: 'hi' });
-  assert.deepEqual((await lastOut(sim)).body.buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:yes:ta', 'consent:no']);
+  assert.deepEqual((await lastOut(sim)).body.buttons.map((b: any) => b.id), ['consent:lang:en', 'consent:lang:ta']);
+  await say(sim, { kind: 'choice', id: 'consent:lang:en', title: 'English' });
+  assert.deepEqual((await lastOut(sim)).body.buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en']);
   await say(sim, { kind: 'choice', id: 'consent:yes:en', title: 'I agree' });
   const m = await lastOut(sim);
   assert.equal(m.kind, 'list');
@@ -154,15 +156,14 @@ test('webhook: rejects unsigned or wrongly signed posts', async () => {
   assert.equal((await signedHook(waText('919876543210', 'wamid.x', 'hi'), 'other-secret')).status, 401);
 });
 
-test('webhook: real phone "hi" -> menu via WhatsApp sender; retries are deduped', async () => {
+test('webhook: real phone "hi" -> language buttons via WhatsApp sender; retries are deduped', async () => {
   const real = '919876543210';
   const payload = waText(real, 'wamid.IN1', 'hi');
   assert.equal((await signedHook(payload)).status, 200);
-  await until(async () => waSent.length >= 3);
+  await until(async () => waSent.length >= 1);
   assert.equal(waSent[0].phone, real);
-  assert.equal(waSent[0].msg.kind, 'text');    // privacy notice, English
-  assert.equal(waSent[1].msg.kind, 'text');    // privacy notice, Tamil
-  assert.equal(waSent[2].msg.kind, 'buttons'); // I agree / ஒப்புக்கொள்கிறேன் / No
+  assert.equal(waSent[0].msg.kind, 'buttons'); // English / தமிழ்
+  assert.deepEqual(waSent[0].msg.buttons.map((b: any) => b.id), ['consent:lang:en', 'consent:lang:ta']);
   assert.equal((await getContact(real))?.channel, 'whatsapp');
   assert.equal((await getContact(real))?.display_name, 'Real Tester');
 
@@ -171,7 +172,7 @@ test('webhook: real phone "hi" -> menu via WhatsApp sender; retries are deduped'
   const db = await getDb();
   assert.equal((await db.query("select 1 from messages where phone = $1 and direction = 'in'", [real])).rows.length, 1);
   assert.equal((await fetch(`${local}/sim/api/phones/${real}/messages`)).status, 404); // real chats: dashboard only
-  assert.equal(waSent.length, 3); // the retry sent nothing new
+  assert.equal(waSent.length, 1); // the retry sent nothing new
 });
 
 test('real phone 24-hour window uses the REAL clock, not the skipped app clock', async () => {

@@ -190,6 +190,7 @@ export function adminRouter(): Router {
         consentVersion: CONSENT_VERSION,
         grievanceOfficer: config.grievance.name ? `${config.grievance.name}${config.grievance.email ? ` (${config.grievance.email})` : ''}` : null,
         privacyPolicyUrl: config.privacyUrl || null,
+        privacyPolicyUrlTa: config.privacyUrlTa || null,
         retentionDays: RETENTION,
       },
       website: { url: config.siteUrl || null, preview: `http://localhost:${config.webhookPort}/`, missing: websiteMissing() },

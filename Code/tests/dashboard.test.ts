@@ -34,7 +34,7 @@ test('overview counts people and today\'s messages', async () => {
   assert.equal(o.contacts.total, 1);
   assert.equal(o.contacts.sim, 1);
   assert.equal(o.messagesToday.inbound, 1);
-  assert.equal(o.messagesToday.outbound, 3); // privacy notice (English, Tamil) + its buttons
+  assert.equal(o.messagesToday.outbound, 1); // the English / Tamil language buttons
   assert.equal(o.activeChats24h, 1);
   assert.equal(o.days.length, 14);
   assert.equal(o.days.at(-1).inbound, 1);
@@ -47,7 +47,7 @@ test('contacts list, search, and opening a person is written to the legal log', 
   assert.equal((await get(`/admin/api/contacts?q=${encodeURIComponent('+91 90000')}`)).length, 1); // typed with + and spaces
   assert.equal((await get('/admin/api/contacts?q=%25')).length, 0); // '%' is literal, not a wildcard
   const d = await get(`/admin/api/contacts/${phone}`);
-  assert.equal(d.messages.length, 4);
+  assert.equal(d.messages.length, 2);
   const log = await get(`/admin/api/audit?subject=${d.contact.ref}`);
   assert.equal(log[0].action, 'admin.viewed_contact');
   assert.match(log[0].actor, /^admin:tester[0-9a-f]{6}$/); // the legal log names the signed-in admin (Phase 10)
