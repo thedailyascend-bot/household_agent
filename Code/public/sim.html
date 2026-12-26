@@ -161,7 +161,9 @@
   .private small { display: block; color: var(--muted); font-size: 12px; }
   .loc { display: block; margin: -3px -4px 6px -6px; width: 280px; max-width: 100%; height: 130px; border-radius: 6px; position: relative; overflow: hidden; text-decoration: none;
     background: linear-gradient(135deg, transparent 47%, #f7d98a 47% 53%, transparent 53%), linear-gradient(45deg, transparent 46%, #fff 46% 54%, transparent 54%), linear-gradient(0deg, transparent 60%, #fff 60% 64%, transparent 64%), linear-gradient(90deg, transparent 30%, #fff 30% 33%, transparent 33%), #e3eadf; }
-  .loc svg { position: absolute; left: 50%; top: 46%; width: 34px; height: 34px; transform: translate(-50%, -100%); fill: #ea4335; stroke: #a52714; stroke-width: 1; }
+  .loc .map { touch-action: auto; cursor: inherit; pointer-events: none; }
+  .loc .osm { font-size: 9px; padding: 0 4px; z-index: 3; }
+  .loc svg { position: absolute; z-index: 3; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -31px); fill: #ea4335; stroke: #a52714; stroke-width: 1; }
   .loc-t { white-space: normal; }
   .loc-t b { display: block; font-weight: 600; }
   .loc-t small { color: var(--muted); }
@@ -216,6 +218,41 @@
   .opt input:checked::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--green-ink); }
   .sh-foot { padding: 12px 20px 16px; border-top: 1px solid var(--line); display: flex; justify-content: center; }
   .sh-foot .pill { width: 100%; height: 42px; }
+
+  /* the live map (OpenStreetMap): it moves under a fixed pin, like the picker in WhatsApp */
+  dialog.sheet.geo { width: 460px; }
+  .geo .sh-body { padding-top: 0; }
+  .geo .opt { padding: 9px 20px; }
+  .geo .km { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; flex: none; }
+  .geo .opt.near .tx { color: var(--green-ink); font-weight: 600; }
+  .mapbox { position: relative; height: 300px; flex: none; overflow: hidden; background: #e8ece9; }
+  .map { position: absolute; inset: 0; isolation: isolate; overflow: hidden; touch-action: none; cursor: grab; outline-offset: -3px; user-select: none; }
+  .map.drag { cursor: grabbing; }
+  .map img { position: absolute; left: 0; top: 0; max-width: none; pointer-events: none; transform-origin: 0 0; opacity: 0; transition: opacity .2s; }
+  .map img.ok { opacity: 1; }
+  .map .dot { position: absolute; left: 0; top: 0; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; background: var(--green-ink); box-shadow: 0 1px 4px rgba(11,20,26,.4); pointer-events: none; }
+  .map .dot.me { background: #1a73e8; width: 16px; height: 16px; margin: -8px 0 0 -8px; }
+  .map .dot.me::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; background: #1a73e8; z-index: -1; animation: ping 1.8s ease-out infinite; }
+  @keyframes ping { from { opacity: .5; transform: scale(1); } to { opacity: 0; transform: scale(3.4); } }
+  .pinned { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+  .pinned svg { position: absolute; left: -20px; top: -38px; width: 40px; height: 40px; fill: #ea4335; stroke: #a52714; stroke-width: 1; transition: transform .16s ease-out; filter: drop-shadow(0 2px 2px rgba(11,20,26,.3)); }
+  .pinned::before { content: ""; position: absolute; left: -5px; top: -2px; width: 10px; height: 5px; border-radius: 50%; background: rgba(11,20,26,.4); transition: transform .16s; }
+  .pinned.up svg { transform: translateY(-12px); }
+  .pinned.up::before { transform: scale(1.7); }
+  .pinned.set svg { animation: drop .3s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes drop { from { transform: translateY(-12px); } }
+  .mapbtns { position: absolute; right: 10px; bottom: 26px; display: grid; gap: 8px; }
+  .mapbtns button { width: 40px; height: 40px; border-radius: 50%; background: #fff; color: var(--ink-2); display: grid; place-items: center; font-size: 22px; line-height: 1; box-shadow: 0 1px 5px rgba(11,20,26,.35); }
+  .mapbtns button:hover { background: var(--hover); }
+  .osm { position: absolute; right: 0; bottom: 0; padding: 1px 6px; font-size: 11px; color: #333; background: rgba(255,255,255,.8); text-decoration: none; }
+  .mapmsg { position: absolute; left: 10px; right: 60px; top: 10px; padding: 8px 12px; border-radius: 10px; background: #fff; font-size: 13px; box-shadow: 0 1px 5px rgba(11,20,26,.3); }
+  .here { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 20px; text-align: left; color: var(--green-ink); font-weight: 600; border-bottom: 1px solid var(--line); }
+  .here:hover { background: var(--hover); }
+  .here small { display: block; color: var(--muted); font-weight: 400; font-size: 13px; }
+  .here .i { flex: none; }
+  .geo .sh-foot { flex-direction: column; gap: 8px; }
+  .geo .where { font-size: 13.5px; text-align: center; min-height: 20px; }
+  .geo .where.out { color: #a15c00; }
 
   /* ---------- motion: quick, only to confirm and to show what is new ---------- */
   .msg.fresh { animation: bubIn .28s cubic-bezier(.34,1.56,.64,1) both; }
@@ -275,6 +312,8 @@
     .welcome { padding: 16px; }
     .welcome .card { padding: 24px 20px 20px; }
     /* list choice and location: a sheet that rises from the bottom */
+    .mapbox { height: 34dvh; }
+    dialog.sheet.geo { width: 100%; max-height: 92dvh; }
     dialog.sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 20px 20px 0 0; max-height: 80dvh; }
     dialog.sheet[open] { animation: rise .22s ease-out; }
     @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
@@ -670,7 +709,7 @@ function appendMessage(p, m) {
       break;
     }
     case 'location':
-      bub.append(el('a', { class: 'loc', href: `https://www.openstreetmap.org/?mlat=${b.lat}&mlon=${b.lng}#map=16/${b.lat}/${b.lng}`, target: '_blank', rel: 'noopener', title: 'Open the map' }, svg(PIN)),
+      bub.append(el('a', { class: 'loc', href: `https://www.openstreetmap.org/?mlat=${b.lat}&mlon=${b.lng}#map=16/${b.lat}/${b.lng}`, target: '_blank', rel: 'noopener', title: 'Open the map' }, bubbleMap(+b.lat, +b.lng), svg(PIN), el('span', { class: 'osm' }, '© OpenStreetMap')),
         el('div', { class: 'loc-t' }, el('b', {}, b.name || 'Shared location'), el('small', {}, b.address || `${(+b.lat).toFixed(4)}, ${(+b.lng).toFixed(4)}`)));
       break;
     case 'contact':
@@ -709,6 +748,13 @@ function appendMessage(p, m) {
   v.stream.append(el('div', { class: `msg ${mine ? 'in' : 'out'}${first ? ' first' : ''}${btns ? ' has-btns' : ''}` }, bub, btns ? el('div', { class: 'btns' }, btns) : null));
 }
 
+/** The place on the real map in a sent location (the drawn background stays if it cannot load). */
+function bubbleMap(lat, lng) {
+  const box = el('span', { class: 'map' });
+  liveMap(box, { lat, lng, z: 15, live: false }); // drawn once it is on the page and has a size
+  return box;
+}
+
 // ---------- sheets: list choice, location ----------
 function sheet(title, opts, sendLabel, onSend) {
   const d = el('dialog', { class: 'sheet' });
@@ -731,9 +777,144 @@ function pickContact(phone) {
   sheet('Share a contact', BOOK.map(([n, num], i) => ({ title: n, sub: num, value: String(i) })), 'Send contact',
     (i) => { const [name, num] = BOOK[i]; sendInbound(phone, { kind: 'contact', name, number: num }); });
 }
+/** A small live map with OpenStreetMap pictures. The middle of the box is the chosen point.
+ *  Drag, wheel, pinch, arrow keys and + / -; a tap moves that point to the middle. */
+const lngX = (lng) => (lng + 180) / 360, latY = (lat) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
+const xLng = (x) => x * 360 - 180, yLat = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
+const kmOf = (a, b) => { const R = Math.PI / 180, h = Math.sin((b[0] - a[0]) * R / 2) ** 2 + Math.cos(a[0] * R) * Math.cos(b[0] * R) * Math.sin((b[1] - a[1]) * R / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+const kmText = (k) => (k < 1 ? `${Math.max(10, Math.round(k * 100) * 10)} m` : k < 100 ? `${k.toFixed(1)} km` : `${Math.round(k)} km`);
+function liveMap(box, { lat, lng, z = 14, live = true, onStart, onMove, onRest, onFail }) {
+  let cx = lngX(lng), cy = latY(lat), anim = 0, rest = 0, bad = 0;
+  const tiles = new Map(), dots = [], clampZ = (v) => Math.min(18, Math.max(5, v));
+  const size = () => 256 * 2 ** z;
+  function draw() {
+    const w = box.clientWidth, h = box.clientHeight;
+    if (!w) return;
+    const s = size(), ox = w / 2 - cx * s, oy = h / 2 - cy * s;
+    const tz = Math.round(z), n = 2 ** tz, t = s / n, need = new Set();
+    for (let y = Math.max(0, Math.floor(-oy / t)); y <= Math.min(n - 1, Math.floor((h - oy) / t)); y++) for (let x = Math.floor(-ox / t); x <= Math.floor((w - ox) / t); x++) {
+      if (x < 0 || x >= n) continue;
+      const k = `${tz}/${x}/${y}`; need.add(k);
+      if (!tiles.has(k)) {
+        const img = el('img', { alt: '', draggable: 'false', width: 256, height: 256 });
+        img.onload = () => { img.classList.add('ok'); bad = 0; onFail?.(false); setTimeout(draw, 220); };
+        img.onerror = () => { tiles.delete(k); img.remove(); if (++bad === 3) onFail?.(true); };
+        img.src = `https://tile.openstreetmap.org/${k}.png`;
+        tiles.set(k, img); box.prepend(img);
+      }
+    }
+    const ready = [...need].every((k) => tiles.get(k)?.classList.contains('ok'));
+    for (const [k, img] of tiles) {
+      const [iz, x, y] = k.split('/').map(Number);
+      // pictures of the last zoom stay under the new ones until those have come
+      if (!need.has(k) && (iz === tz || ready)) { img.remove(); tiles.delete(k); continue; }
+      const it = s / 2 ** iz; img.style.transform = `translate(${ox + x * it}px, ${oy + y * it}px) scale(${(it + .6) / 256})`; img.style.zIndex = iz === tz ? 1 : 0;
+    }
+    for (const d of dots) { d.e.style.transform = `translate(${ox + lngX(d.lng) * s}px, ${oy + latY(d.lat) * s}px)`; d.e.style.zIndex = 2; }
+  }
+  const at = () => [yLat(cy), xLng(cx)];
+  const moved = () => { cx = Math.min(1, Math.max(0, cx)); cy = Math.min(1, Math.max(0, cy)); draw(); onMove?.(at()); clearTimeout(rest); if (!held.size) rest = setTimeout(() => { Math.abs(z - Math.round(z)) > .01 ? glide(cx, cy, Math.round(z)) : onRest?.(at()); }, 160); };
+  function glide(x, y, to = z) {
+    cancelAnimationFrame(anim); clearTimeout(rest);
+    const x0 = cx, y0 = cy, z0 = z, t0 = performance.now(), far = Math.hypot(x - cx, y - cy) * size() > 4000;
+    if (far || matchMedia('(prefers-reduced-motion: reduce)').matches) { cx = x; cy = y; z = to; return moved(); }
+    const step = (now) => { const p = Math.min(1, Math.max(0, (now - t0) / 420)), e = 1 - (1 - p) ** 3; cx = x0 + (x - x0) * e; cy = y0 + (y - y0) * e; z = z0 + (to - z0) * e; if (p < 1) { draw(); onMove?.(at()); anim = requestAnimationFrame(step); } else { z = to; moved(); } };
+    anim = requestAnimationFrame(step);
+  }
+  const held = new Map(); let gone = 0, gap = 0;
+  if (live) {
+    const mid = () => { const p = [...held.values()]; return [p.reduce((a, b) => a + b[0], 0) / p.length, p.reduce((a, b) => a + b[1], 0) / p.length]; };
+    const spread = () => { const [a, b] = [...held.values()]; return b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0; };
+    box.addEventListener('pointerdown', (e) => { if (e.button) return; cancelAnimationFrame(anim); clearTimeout(rest); box.setPointerCapture(e.pointerId); held.set(e.pointerId, [e.clientX, e.clientY]); gap = spread(); if (held.size === 1) gone = 0; else gone = 99; });
+    box.addEventListener('pointermove', (e) => {
+      if (!held.has(e.pointerId)) return;
+      const a = mid(); held.set(e.pointerId, [e.clientX, e.clientY]); const b = mid();
+      const before = gone; gone += Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+      if (gone > 5 && before <= 5 || gone >= 99 && before === 99) { box.classList.add('drag'); onStart?.(); }
+      if (gone <= 5) return;
+      cx -= (b[0] - a[0]) / size(); cy -= (b[1] - a[1]) / size();
+      if (held.size === 2 && gap) { const g = spread(); if (g) { z = clampZ(z + Math.log2(g / gap)); gap = g; } }
+      moved();
+    });
+    const up = (e) => {
+      if (!held.delete(e.pointerId)) return;
+      gap = spread();
+      if (held.size) return;
+      box.classList.remove('drag');
+      if (gone > 5) return moved();
+      if (e.type !== 'pointerup') return;
+      const r = box.getBoundingClientRect(); onStart?.(); glide(cx + (e.clientX - r.left - r.width / 2) / size(), cy + (e.clientY - r.top - r.height / 2) / size());
+    };
+    box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+    box.addEventListener('wheel', (e) => { e.preventDefault(); cancelAnimationFrame(anim); z = clampZ(z - Math.max(-60, Math.min(60, e.deltaY)) * .006); moved(); }, { passive: false });
+    box.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60] }[e.key];
+      if (d) { e.preventDefault(); onStart?.(); glide(cx + d[0] / size(), cy + d[1] / size()); } else if (e.key === '+' || e.key === '=') zoom(1); else if (e.key === '-') zoom(-1);
+    });
+  }
+  const zoom = (by) => glide(cx, cy, clampZ(Math.round(z) + by));
+  const seen = new ResizeObserver(draw); seen.observe(box);
+  return { at, zoom, go: (la, ln, to) => glide(lngX(ln), latY(la), to ?? z), dot(la, ln, cls = '') { const e = el('span', { class: `dot ${cls}` }), d = { e, lat: la, lng: ln }; box.append(e); dots.push(d); draw(); return d; }, draw,
+    stop() { seen.disconnect(); cancelAnimationFrame(anim); clearTimeout(rest); } };
+}
+
+const LOCATE = '<path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3"/>';
 function pickLocation(phone) {
-  sheet('Send a location', PLACES.map(([n, lat, lng], i) => ({ title: n, sub: `${lat.toFixed(4)}, ${lng.toFixed(4)}`, value: String(i) })), 'Send location',
-    (i) => { const [name, lat, lng] = PLACES[i]; sendInbound(phone, { kind: 'location', lat, lng, name }); });
+  const lastPin = state.phones.get(phone)?.msgs.findLast((m) => m.direction === 'in' && m.body.kind === 'location')?.body;
+  const from = lastPin ? [+lastPin.lat, +lastPin.lng] : PLACES[0].slice(1);
+  let chosen = null, me = null; // chosen: the area tapped in the list, until the map is moved by hand
+  const mapEl = el('div', { class: 'map', tabindex: '0', role: 'application', 'aria-label': 'Map. Move it until the pin is on your place; arrow keys work too.' });
+  const pin = el('div', { class: 'pinned' }, svg(PIN)), note = el('div', { class: 'mapmsg', role: 'status', hidden: true }), where = el('div', { class: 'where', role: 'status' });
+  const say = (text) => { note.textContent = text || ''; note.hidden = !text; };
+  const rows = PLACES.map(([n, la, ln]) => {
+    const km = el('span', { class: 'km' }), radio = el('input', { type: 'radio', name: 'area', value: n, onchange: () => { chosen = n; ready(); lift(); map.go(la, ln, 15); } });
+    return { n, la, ln, km, radio, row: el('label', { class: 'opt' }, el('span', { class: 'tx' }, n), km, radio) };
+  });
+  const lift = () => { pin.classList.remove('set'); pin.classList.add('up'); };
+  const near = (p) => rows.map((r) => ({ r, km: kmOf(p, [r.la, r.ln]) })).sort((a, b) => a.km - b.km)[0];
+  function show(p) {
+    const c = near(p), inside = c.km <= 3; // the same 3 km the chat uses to name an area
+    for (const r of rows) { const k = kmOf(p, [r.la, r.ln]); r.km.textContent = k < .03 ? 'pin is here' : kmText(k); r.row.classList.toggle('near', inside && r === c.r); }
+    if (go.disabled) { where.className = 'where'; where.textContent = 'Move the map, or choose an area below'; return; }
+    where.className = `where${inside ? '' : ' out'}`;
+    where.textContent = inside ? (c.km < .15 ? `The pin is on ${c.r.n}` : `The pin is ${kmText(c.km)} from ${c.r.n}`) : `Outside our area: ${kmText(c.km)} from ${c.r.n}`;
+  }
+  const go = el('button', { class: 'pill go', disabled: true, onclick: () => send() }, 'Send this location');
+  // nothing is sent by accident: they first move the map, find themselves or choose an area
+  const ready = () => { go.disabled = false; };
+  const byHand = () => { ready(); chosen = null; rows.forEach((r) => { r.radio.checked = false; }); lift(); };
+  const spot = el('small', {}, 'Your browser will ask you first');
+  function locate() {
+    if (!navigator.geolocation) return say('This browser cannot give your location. Move the map instead.');
+    spot.textContent = 'Finding you…';
+    navigator.geolocation.getCurrentPosition(({ coords: c }) => {
+      if (!d.open) return;
+      say(''); spot.textContent = `Found, accurate to about ${kmText(c.accuracy / 1000)}`;
+      byHand(); if (me) { me.lat = c.latitude; me.lng = c.longitude; } else me = map.dot(c.latitude, c.longitude, 'me');
+      map.go(c.latitude, c.longitude, c.accuracy > 1500 ? 13 : 16);
+    }, (e) => { spot.textContent = 'Not found'; say(e.code === 1 ? 'Location is blocked for this page. Allow it in the browser, or move the map.' : 'Could not find you. Move the map to your place instead.'); }, { enableHighAccuracy: true, timeout: 12_000, maximumAge: 0 });
+  }
+  const send = () => {
+    const p = map.at(), c = near(p); d.close();
+    sendInbound(phone, { kind: 'location', lat: +p[0].toFixed(6), lng: +p[1].toFixed(6), name: chosen ?? (c.km <= 3 ? (c.km < .15 ? c.r.n : `Near ${c.r.n}`) : undefined) });
+  };
+  const d = el('dialog', { class: 'sheet geo', 'aria-label': 'Send a location' },
+    el('div', { class: 'sh-head' }, el('b', {}, 'Send a location'), el('button', { class: 'ib', 'aria-label': 'Close', onclick: () => d.close() }, svg(ICO.x))),
+    el('div', { class: 'mapbox' }, mapEl, pin, note,
+      el('div', { class: 'mapbtns' }, el('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => map.zoom(1) }, '+'), el('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => map.zoom(-1) }, '−')),
+      el('a', { class: 'osm', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap contributors')),
+    el('div', { class: 'sh-body' }, el('button', { type: 'button', class: 'here', onclick: locate }, svg(LOCATE), el('span', {}, 'Go to my current location', spot)),
+      el('div', { class: 'sh-sec' }, 'Or choose an area'), rows.map((r) => r.row)),
+    el('div', { class: 'sh-foot' }, where, go));
+  d.addEventListener('close', () => { map.stop(); d.remove(); });
+  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  document.body.append(d);
+  d.showModal();
+  const map = liveMap(mapEl, { lat: from[0], lng: from[1], z: lastPin ? 16 : 14, onStart: byHand, onMove: show, onRest: (p) => { show(p); pin.classList.remove('up'); pin.classList.add('set'); }, onFail: (f) => say(f ? 'The map did not load. You can still choose an area below.' : '') });
+  rows.forEach((r) => map.dot(r.la, r.ln));
+  if (lastPin) ready();
+  map.draw(); show(map.at());
+  mapEl.focus({ preventScroll: true });
 }
 
 // ---------- data ----------
