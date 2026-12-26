@@ -38,6 +38,21 @@ export async function releaseClock(): Promise<void> {
   bus.emit('clock', { now: clock.now().toISOString(), offsetMs });
 }
 
+/** Back to real time after a demo. Nothing already saved is changed (the legal log keeps the times it was written with);
+ *  only the timers of open requests move back with the clock, so none of them waits days too long. */
+export async function backToRealTime(): Promise<number> {
+  if (frozenAt !== null) throw new Error('A time-skip is still running');
+  const db = await getDb();
+  const was = Number((await db.query<{ value: number }>("select value from settings where key = 'clock_offset_ms'")).rows[0]?.value ?? 0);
+  if (was > 0) {
+    await db.query("update jobs set run_at = greatest(run_at - $1 * interval '1 millisecond', $2) where status = 'pending' and (type like 'request.%' or type like 'lead.%')", [was, new Date()]);
+    await db.query("update settings set value = $1 where key = 'clock_offset_ms'", [JSON.stringify(0)]);
+  }
+  offsetMs = 0;
+  bus.emit('clock', { now: clock.now().toISOString(), offsetMs });
+  return was;
+}
+
 /** Moves the app clock forward only. Going back would leave records dated in the future. */
 export async function skipClock(ms: number): Promise<Date> {
   if (!Number.isFinite(ms) || ms <= 0) throw new Error('Skip must be a positive number of milliseconds');

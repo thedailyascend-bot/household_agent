@@ -386,8 +386,9 @@
     </div>
     <div class="pop" id="skipPop" hidden style="top:96px;right:12px;width:340px">
       <h3>Skip time</h3>
-      <p>Moves the app clock forward. Timers that fall due run in order, as if the time had really passed. It only moves forward, and the dashboard shares this clock.</p>
+      <p>Moves the app clock forward. Timers that fall due run in order, as if the time had really passed. The dashboard shares this clock.</p>
       <div class="skips" id="skipBtns"></div>
+      <button class="pill ghost sm" id="realBtn" hidden style="margin:10px 10px 0">Back to real time</button>
       <div class="fl" style="margin:12px 10px 6px">Up next</div>
       <div class="upnext" id="upNext"></div>
     </div>
@@ -966,6 +967,7 @@ function showClock(c) {
   document.getElementById('clockNow').textContent = `App time ${now.toLocaleString('en-IN', { ...IST, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`;
   const d = (c.offsetMs ?? 0) / 86400000;
   document.getElementById('clockAhead').textContent = c.offsetMs ? `${d >= 1 ? `${d.toFixed(1)} days` : `${Math.round(c.offsetMs / 60000)} min`} ahead of real time` : '';
+  document.getElementById('realBtn').hidden = !c.offsetMs;
   if (c.upcoming) renderUpNext(c);
 }
 function renderUpNext(c) {
@@ -986,6 +988,9 @@ async function skip(body, label) {
     toast(`${body.untilJob ? `Skipped to: ${label}` : `Moved ${label}`} · ${r.jobsRun} timer${r.jobsRun === 1 ? '' : 's'} ran`);
   } catch { /* api() showed the error */ } finally { btns.forEach((b) => { b.disabled = false; }); }
 }
+document.getElementById('realBtn').addEventListener('click', async () => {
+  try { showClock(await api('/sim/api/clock/real', {})); toast('The app clock shows real time again'); } catch { /* api() showed the error */ }
+});
 document.getElementById('skipBtns').replaceChildren(...SKIPS.map(([label, minutes]) => el('button', { onclick: () => skip({ minutes }, label) }, label)));
 document.getElementById('skipBtn').addEventListener('click', async (e) => {
   e.stopPropagation();

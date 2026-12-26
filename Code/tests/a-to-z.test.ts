@@ -256,3 +256,19 @@ test('test phones added at the same moment each get their own number', async () 
   const p = await Promise.all(Array.from({ length: 6 }, (_, i) => person(`Same ${i}`, false)));
   assert.equal(new Set(p).size, 6);
 });
+
+test('after a demo time-skip the clock goes back to real time, and a chat goes on as usual', async () => {
+  const c = await person('Clock Back');
+  await text(c, 'electrician needed in ambattur ot, switch sparking');
+  await post('/sim/api/clock/skip', { minutes: 1 });
+  await post('/sim/api/clock/skip', { minutes: 60 * 50 });
+  await text(c, 'plumber needed in ambattur ot, tap leaking');
+  const r = await (await post('/sim/api/clock/real')).json();
+  assert.equal(r.offsetMs, 0);
+  assert.ok(Math.abs(new Date(r.now).getTime() - Date.now()) < 5000);
+  const late = await q("select run_at from jobs where status = 'pending' and type = 'request.round_timeout' and run_at > now() + interval '1 hour'");
+  assert.equal(late.length, 0, 'an open request does not wait two days for its next step');
+  await free(c);
+  await text(c, 'any update?');
+  assert.match(await said(c), /free|Tap the one/i);
+});

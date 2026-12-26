@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import express, { type Router } from 'express';
-import { clock, loadClock } from '../../clock.js';
+import { backToRealTime, clock, loadClock } from '../../clock.js';
 import { config, filesDir, uploadsDir } from '../../config.js';
 import { audit } from '../../audit.js';
 import { currentAdmin } from '../../admin/auth.js';
@@ -187,6 +187,14 @@ export function simRouter(): Router {
     try { actor = currentAdmin(); } catch { /* not signed in (tests) */ }
     await audit({ actor, action: 'admin.clock_skipped', reason: 'Demo time-skip (simulator)', data: { minutes: Math.round(ms / 60_000), jobsRun: ran } });
     res.json({ ...(await clockState()), jobsRun: ran });
+  });
+
+  r.post('/sim/api/clock/real', async (_req, res) => {
+    const was = await backToRealTime();
+    let actor = 'simulator';
+    try { actor = currentAdmin(); } catch { /* not signed in (tests) */ }
+    await audit({ actor, action: 'admin.clock_real', reason: 'Clock set back to real time (simulator)', data: { wasAheadMinutes: Math.round(was / 60_000) } });
+    res.json(await clockState());
   });
 
   // Live updates for the simulator page (Server-Sent Events).
