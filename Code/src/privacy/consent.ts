@@ -84,8 +84,10 @@ function agreesInside(text: string): boolean {
 /** "i am a painter i want to join", "support": answered or not, it is what they came for (seen live: forgotten after "I agree"). */
 const WANTS_IN = /\b(want|like|ready|interested|wish|need|how|can)\b.{0,16}\b(join|register|sign ?up)\b|^\W*(join|register|sign ?up)\b/i;
 const WANTS_TEAM = /^\W*(support|customer (care|support|service)|help ?line)\W*$|\b(talk|speak|connect|contact)\b.{0,20}\b(support|team|human|real person|someone|customer care)\b|^\W*(உதவிக் ?குழு)\W*$/i;
+/** "i have a hardware shop, how to add it" */
+const ADDS_SHOP = /\b(have|own|run|my)\b.{0,25}\b(shop|store|medicals?)\b.{0,40}\b(add|join|register|list|include)\b|\b(add|register|list|include)\b.{0,12}\b(my|our)\b.{0,20}\b(shop|store|medicals?)\b/i;
 async function hasNeed(text: string): Promise<boolean> {
-  if ((WANTS_IN.test(text) && !/\b(not|don'?t|dont)\b/i.test(text)) || WANTS_TEAM.test(text)) return true;
+  if ((WANTS_IN.test(text) && !/\b(not|don'?t|dont)\b/i.test(text)) || WANTS_TEAM.test(text) || ADDS_SHOP.test(text)) return true;
   const home = readPropertyText(text)?.want; // "i have own house, want to give it for rent, how": carried on after they agree
   if (home === 'rent_out' || home === 'sell') return true;
   return /\b(need|want|broken|leak\w*|not working|not cooling|repair|urgent\w*|fix|venum|vendum|send)\b|வேண்டும்|வேணும்|ஓடவில்லை|உடைந்/i.test(text)

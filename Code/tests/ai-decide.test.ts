@@ -327,7 +327,7 @@ test('a new house owner asks how to list: answered first, and after I agree the 
 
 test('a first "i am a painter i want to join" or "support" goes on after I agree, also when the AI answered it', async () => {
   const lastBody = async (p: string) => JSON.stringify((await q<any>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [p]))[0].body);
-  for (const [words, then] of [['i am a painter i want to join', /full name/], ['support', /sup:end/], ['how can i join as a shop', /full name|reg:role/]] as [string, RegExp][]) {
+  for (const [words, then] of [['i am a painter i want to join', /full name/], ['support', /sup:end/], ['i have a hardware shop, how to add it', /full name/], ['add my shop', /full name/], ['how can i join as a shop', /full name|reg:role/]] as [string, RegExp][]) {
     const p = (await (await post('/sim/api/phones', { name: 'First ' + words.slice(0, 5) })).json()).phone as string;
     first = { kind: 'answered', reply: 'We can help with that.' };
     await say(p, words);

@@ -55,7 +55,7 @@ registerSureText(async (ctx) => {
   const joins = !hire && !!trade && ((I_AM.test(text) && (JOINING.test(text) || job)) || I_WORK.test(text));
   if (!hire && !job && !joins) {
     // "I want to join", "I have a hardware shop, how to add it"
-    if (/\b(i|we)\b.{0,12}\b(have|own|run)\b.{0,25}\b(shop|store|medicals?)\b.{0,40}\b(add|join|register|list|include)\b/i.test(text)) { await chooseRole(ctx, 'shop'); return true; }
+    if (/\b(i|we)\b.{0,12}\b(have|own|run)\b.{0,25}\b(shop|store|medicals?)\b.{0,40}\b(add|join|register|list|include)\b|\b(add|register|list|include)\b.{0,12}\b(my|our)\b.{0,20}\b(shop|store|medicals?)\b/i.test(text)) { await chooseRole(ctx, 'shop'); return true; }
     if (/^(join|register|sign ?up)( now| please| here)?[.!]*$/i.test(text.trim()) || /\b(want|like|ready|interested|wish)\b.{0,12}\b(join|register|sign ?up)\b/i.test(text) && !/\b(not|don'?t|dont)\b/i.test(text)
       || /\bhow (can|do|to|shall)\b.{0,8}\b(join|register|sign ?up)( with (you|us)| here| now| as (a |an )?[a-z ]{3,24}| in (this|your \w+))?\W*$/i.test(text)) { await ctx.startFlow('register'); return true; }
     return false;
