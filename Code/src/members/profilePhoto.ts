@@ -7,7 +7,8 @@ import { audit } from '../audit.js';
 import { clock } from '../clock.js';
 import { filesDir, uploadsDir } from '../config.js';
 import { getDb } from '../db/index.js';
-import { norm, registerChoice, registerCommand, registerFlow, type Ctx } from '../conversation/router.js';
+import { norm, registerChoice, registerCommand, registerFlow, registerSureText, route, type Ctx } from '../conversation/router.js';
+import { keywordUnderstander } from '../services/understand.js';
 import { registerDeletionHook } from '../privacy/delete.js';
 
 const WORDS = ['photo', 'profile photo', 'my photo', 'dp', 'profile pic', 'change photo', 'புகைப்படம்', 'என் புகைப்படம்'];
@@ -102,7 +103,12 @@ async function ask(ctx: Ctx): Promise<void> {
 registerFlow('photo', {
   start: ask,
   handle: async (ctx) => {
-    if (ctx.inbound.kind !== 'image') return void (await ctx.reply(ctx.t('pp_need_photo')));
+    if (ctx.inbound.kind !== 'image') {
+      // no photo after all, but something else they want: that is what they get
+      if (ctx.inbound.kind !== 'text' || !(/\b(no|not now|later|leave|cancel|stop|how|what|why|when)\b|[?？]|வேண்டாம்|பிறகு/i.test(ctx.text) || (await keywordUnderstander.understand(ctx.text)))) return void (await ctx.reply(ctx.t('pp_need_photo')));
+      await ctx.clearState();
+      return route(ctx.inbound);
+    }
     const member = (await getDb()).query<{ ref: string }>('select ref from members where phone = $1 limit 1', [ctx.phone]);
     await setPhoto(ctx.phone, path.basename(ctx.inbound.file), (await member).rows[0]?.ref ?? 'member');
     await ctx.clearState();
@@ -112,6 +118,11 @@ registerFlow('photo', {
 });
 registerCommand((text) => WORDS.includes(norm(text)), ask);
 registerChoice('pp:start', ask);
+registerSureText(async (ctx) => {
+  if (!/\b(delete|remove|take (down|off))\b.{0,14}\b(photo|picture|pic)\b/i.test(ctx.text) || !(await (await getDb()).query('select 1 from members where phone = $1', [ctx.phone])).rows.length) return false;
+  await route({ phone: ctx.phone, channel: 'sim', kind: 'choice', id: 'pp:remove', title: ctx.text });
+  return true;
+}, 6);
 registerChoice('pp:remove', async (ctx) => {
   const db = await getDb();
   const ref = (await db.query<{ ref: string }>('select ref from members where phone = $1 limit 1', [ctx.phone])).rows[0]?.ref ?? 'member';

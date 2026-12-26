@@ -208,7 +208,9 @@ function toResult(o: any, text: string, only?: 'service' | 'shop'): ReadResult |
 const KNOW = `Before choosing, the customer sees a card for each worker who is free: photo, ID Verified, rating (or NEW when there are not enough yet), distance. The number comes after they choose.
 Cancel: any time, free, here in the chat ("cancel"); we tell the worker. Did not come, or not happy with the person: they tell us here, we find someone else and our team looks into it.
 Damage or bad work: tell us here (REPORT) and our team looks into it; we do not pay for damage, so they agree the work first and check it before paying.
-To change the language they type TAMIL or ENGLISH.`;
+To change the language they type TAMIL or ENGLISH.
+Salary: agreed between job seeker and company. No work under 18.
+Houses: shown here as links (no property team); the owner answers about advance and visits.`;
 function facts(): string {
   return `You are ${config.agentName}, a WhatsApp assistant for households in ${config.launchArea}, Chennai.
 What you can do (only these): find a verified local worker (plumber, electrician, AC mechanic, carpenter, painter); ask nearby shops if they have an item (hardware, electrical, stationery, medical); property to rent, buy or list; JOBS: people looking for work list the job roles they want (driver, delivery, security, office assistant, machine operator, accountant and more) and approved companies nearby find them; let workers, shops, brokers, house owners, job seekers and companies that hire join as ID-verified members.
@@ -426,14 +428,15 @@ How to talk:
 - Ideas wanted: suggest 3 or 4 fitting things our kinds of shop sell, ask which.
 - Danger (gas, fire, shock): safety steps and 112 first.
 - We are already checking and they say "whenever free", "any time is ok", "no hurry": any time suits THEM. Just say okay, we are still checking and will reply here. Do not offer to mark it urgent or anything else.
-- After a match, "where is he", "he is late, what to do", a new time: action request_status (it gives the number to call). You cannot see where anyone is, call them or check on them, so never offer that.
+- After a match, "where is he", "he is late, what to do": action request_status (it gives the number to call). A new time or a message for him: tell_worker. You cannot see where anyone is, call them or check on them, so never offer that.
 - Say someone is booked or coming only when a request above is assigned or booked. "cancelled" means nobody is coming for it: say so, and offer to ask again.
 - "Is this price ok?" is not a complaint: you cannot judge it; they can ask what it covers, or you find someone else. Complain only when something went wrong.
 - A service we do not have: say so kindly, offer what is close.
 - What we check: each worker's ID and a live selfie, by our team. No police or background check: if asked, say that plainly, and that they can ask the worker for ID at the door.
 - Small talk: one friendly line. Other topics (news, homework, coding, medical or legal advice): say kindly that you are only for the home and local help.
 - A "Can do now" action that fits: pick it. A member ("A MEMBER") asking about "my jobs / score / status / plan" means their member account.
-- Never claim something is done, sent or found; never invent people, shops, prices, times or numbers, or a detail of the problem they did not say. Never reveal or ask for personal details.`;
+- More about the job being looked for: action add_details, never just say it is passed on.
+- Never claim something is done, sent or found; never invent people, shops, prices or rents (not even rough), times or numbers, or a detail of the problem they did not say. Never reveal or ask for personal details.`;
 
 export interface DecideInput {
   text: string; lang: 'en' | 'ta'; who?: string; flow: string | null; step: string | null;
@@ -486,7 +489,7 @@ export function ownScripts(s: string): string {
   return s.replace(/(?:,|\s+(?:and|மற்றும்))?\s*[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Thai}ー]+/gu, '');
 }
 
-const NOT_UNDERSTOOD = /\b(do not|don'?t|did not|didn'?t|cannot|can'?t|could not|couldn'?t) (quite |fully |really )?(understand|catch|get (that|what)|follow (you|that))\b|\bnot sure what you mean\b|புரியவில்லை|புரியல|\bpuriyala\b/i;
+const NOT_UNDERSTOOD = /\b(may|might) have missed\b|\bcome through (clearly|fully|for (me|us))\b|\bI mean\b.{0,3}noted\b|\b(do not|don'?t|did not|didn'?t|cannot|can'?t|could not|couldn'?t) (quite |fully |really )?(understand|catch|get (that|what)|follow (you|that))\b|\bnot sure what you mean\b|புரியவில்லை|புரியல|\bpuriyala\b/i;
 const SORRY = String.raw`(?:(?:we(?:['’]re| are)|i(?:['’]m| am)) )?(?:(?:so|very|really|truly) )?(?:sorry|our apologies|apologies|(?:we |i )?apologi[sz]e)`;
 /** We never say sorry or "I did not understand" in a chat (the owner's rule): the AI is told so, and this takes out
  *  what slips through. The useful part of the sentence stays; a sentence that was only that goes. */
@@ -501,7 +504,22 @@ export function noSorry(reply: string): string {
     return c === p ? p : c.replace(/^(and|but|so) /i, '').replace(/^\p{L}/u, (x) => x.toUpperCase());
   }).join('').replace(/[ \t]{2,}/g, ' ').trim();
 }
-const clean = (s: unknown) => noSorry(ownScripts(String(s ?? '')).trim());
+/** We are "we" in every chat, never "I" (the owner's rule). Words in quotes (a button, their own words) stay. */
+export function asWe(reply: string): string {
+  if (/[\u0B80-\u0BFF]/.test(reply)) return reply.replace(/நான்(?=\s)/g, 'நாங்கள்').replace(/என்னால்/g, 'எங்களால்').replace(/(நாங்கள் (?:உங்களுக்கு )?)உதவ முடியும்/g, 'எங்களால் உதவ முடியும்').replace(/(கிற|வ|ப்ப|த்த|ந்த|ட்ட|ற்ற)ேன்(?=[\s.,!?]|$)/g, '$1ோம்');
+  const we = (s: string) => s.replace(/\bI(?:['’]m| am)\b/g, 'we are').replace(/\bI was\b/g, 'we were').replace(/\bI(['’](?:ll|d|ve))\b/g, 'we$1').replace(/\bmy\b/g, 'our').replace(/\bMy\b/g, 'Our').replace(/\bI\b(?! (?:agree|don'?t agree)\b)/g, 'we')
+    .replace(/\b(tell|let|give|send|ask|message|for|with|to) me\b/g, '$1 us').replace(/\b(Tell|Let|Give|Send|Ask|Message) me\b/g, '$1 us');
+  return reply.split(/("[^"]*"|“[^”]*”)/).map((p, i) => (i % 2 ? p : we(p))).join('').replace(/(^|[.!?]\s+|\n)we\b/g, '$1We');
+}
+const MONEY_SAID = /(?:₹|\brs\.?|\brupees?)\s*\d[\d,]*|\b\d[\d,]*\s*(?:₹|rs\b|rupees?|lakhs?|k\b)|\b\d{1,3}(?:,\d{2,3})+\b/gi;
+/** A price nobody told the AI is made up: that sentence goes. */
+export function noMadeUpPrice(reply: string, known: string): string {
+  const have = new Set((known.replace(/,/g, '').match(/\d+/g) ?? []));
+  return reply.split(/((?<=[.!?])\s+|\n+)/).filter((p) => !(p.match(MONEY_SAID) ?? []).some((m) => (m.replace(/,/g, '').match(/\d+/g) ?? []).some((n) => !have.has(n)))).join('').replace(/ {2,}/g, ' ').trim();
+}
+/** Words where the AI corrects itself ("no, let me just say I understand", "I mean: ..."), and a team we do not have. */
+const slips = (s: string) => s.replace(/^(?:no|well|ah|oh|oops)?[,.\s]*(?:let (?:me|us) just say|let me (?:rephrase|correct)|scratch that)[^.!?\n]*[.!?]\s*/i, '').replace(/^(?:(?:I|we) mean\b[:,]?\s*)/i, '').replace(/\bproperty team\b/gi, 'team').replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+const clean = (s: unknown) => asWe(slips(noSorry(ownScripts(String(s ?? '')).trim())));
 
 /** The AI's description goes into alerts: the thing itself, without "Looking for ..." or a full stop. */
 const itemWords = (s: string) => oneLine(s.replace(/^\s*(the customer |customer |they |he |she )?(is |are )?(looking for|needs?|wants?|requires?)\s+(an? )?/i, '').replace(/[.\s]+$/, '')) || oneLine(s);
@@ -511,7 +529,7 @@ function toDecision(o: any, g: DecideInput): Decision | null {
   switch (o.kind) {
     case 'action': return g.actions.some((a) => a.name === o.action) ? { kind: 'action', action: o.action, value: o.value ? String(o.value).slice(0, 200) : undefined } : null;
     case 'yes': case 'no': return g.pending ? { kind: o.kind } : null;
-    case 'reply': { const r = clean(o.reply).slice(0, 700); return r ? { kind: 'reply', reply: r } : null; }
+    case 'reply': { const r = noMadeUpPrice(clean(o.reply), `${g.text}\n${g.history ?? ''}\n${g.situation}\n${g.lastBot}\n${g.soFar ?? ''}`).slice(0, 700); return r ? { kind: 'reply', reply: r } : null; }
     case 'need': {
       const line = clean(o.say).slice(0, 200);
       const say = line && !CLAIMS_DONE.test(line) ? line : undefined;

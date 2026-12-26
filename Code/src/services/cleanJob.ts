@@ -13,6 +13,8 @@ const digits = (s: string) => s.replace(/\D/g, '').length;
 /** The words around a number that was taken out: "call my wife", "my aadhaar is". */
 const AROUND = /\b((please )?(call|contact|ring|whatsapp|phone)( (me|us|him|her|my \w+))?( (at|on))?|my (phone|mobile|whatsapp|contact)?( ?(no|number))?( is)?|(aadhaar|aadhar|adhar|pan|card|account|otp)( (no|number|card))?( is)?)\s*[:.]?\s*(?=#)/gi;
 const DOOR = /\b(?:door|flat|house|plot|block|shop|d|h|f)\s*\.?\s*(?:no|number|num)\b\s*[.:]?\s*[\w/-]+/gi;
+/** "gate code is 4521", "key is under the mat": what lets a stranger in goes only to the person they choose. */
+const WAY_IN = /\b(?:gate|door|lock|lift|security|entry|intercom|main door)\s*(?:code|pin|password)\b\s*(?:is|no|:)?\s*[\w#*-]*|\b(?:the )?(?:spare )?keys? (?:is|are|will be) [^,.;]{3,40}/gi;
 const STREET = /(?:\b\d+[\w/-]*\s*,?\s+)?((?:\b[\p{L}.]+\s+){1,3})(?:street|st|road|rd|avenue|lane|cross street|salai|theru)\b\.?/giu;
 const NOT_A_NAME = new Set(['the', 'in', 'on', 'at', 'near', 'by', 'to', 'from', 'of', 'my', 'our', 'this', 'that', 'same', 'main', 'opposite', 'behind', 'and', 'is', 'for', 'a', 'water', 'leaking', 'leak', 'needed', 'need']);
 const MONEY = /\b(first|before|then|must|should|has to|have to) (\w+ ){0,3}(pay|send|give|transfer|deposit)\b|\b(pay|send|give|transfer|deposit)\b.{0,30}\b(first|before|advance|to (this|my|the) (number|account|upi)|to #|to get (this|the) job)\b|\b(app|company|agent|household agent|you people)\b.{0,20}\b(pay|give)s?\b|\b(bonus|reward|vip|lottery|prize|cash ?back)\b/i;
@@ -40,6 +42,7 @@ export function cleanJob(said: string): Clean {
   const kept = parts.filter((p) => { const bad = MONEY.test(p) || INSULT.test(p) || (fair && DEMAND_TA.test(p)); if (bad) hid = true; return !bad; });
   // the need itself was in a dropped part ("stupid tap leaking"): only the bad word goes
   if (kept.length < parts.length) s = kept.join(', ').replace(/#/g, ' ').trim().length >= 4 ? kept.join(', ') : s.replace(new RegExp(INSULT.source, 'gi'), ' ');
+  s = s.replace(WAY_IN, (m) => { address.push(m.trim()); return ' '; });
   s = s.replace(DOOR, (m) => { address.push(m.trim()); return ' '; });
   s = s.replace(STREET, (m, names: string) => {
     const words = names.trim().split(/\s+/);

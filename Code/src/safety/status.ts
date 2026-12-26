@@ -10,6 +10,10 @@ import { registerSureText, type Ctx } from '../conversation/router.js';
 import { midSentence, openRequestOf } from '../services/engine.js';
 import { reasonFrom } from './complain.js';
 import { current, openMatches, pointsAt, whichMatch, whichOptions } from './matches.js';
+import { ANOTHER } from './changePerson.js';
+import { laterNeed } from '../flows/laterNeed.js';
+import { needName } from '../flows/service.js';
+import { openRequest } from '../conversation/actions.js';
 
 const phoneText = (p: string) => '+' + p.replace(/^(\d{2})(\d{5})(\d+)$/, '$1 $2 $3');
 
@@ -49,6 +53,25 @@ async function askWorker(r: LastRequest): Promise<boolean> {
   return (await send(w.phone, { kind: 'buttons', text: t(w.lang, 'eta_waiting', { category: w.lang === 'ta' ? w.cat_ta : w.cat_en, area: r.location_name ?? '' }),
     buttons: [['h1', 'eta_h1'], ['h2', 'eta_h2'], ['eve', 'eta_eve']].map(([c, k]) => ({ id: `eta:${w.id}:${c}`, title: t(w.lang, k as TextKey) })) })) === 'sent';
 }
+
+// "vera aal venum" while nobody is chosen yet: we are still looking, and that is the answer
+registerSureText(async (ctx) => {
+  if (!ANOTHER.test(ctx.text) || (await openMatches(ctx.phone)).length || (await openRequest(ctx.phone))?.status !== 'searching') return false;
+  return offer(ctx, 'request_status');
+}, 16);
+
+// "what are my requests?": everything they have with us, not only the latest one
+const MINE = /\bmy (current |open |all )?(requests?|bookings?|orders?)\b|\b(requests?|bookings?) (do )?i (have|made)\b|என் (கோரிக்கை|பதிவு)/i;
+const LIST = /\b(what|which|show|list|see|check|all|any)\b|^\W*my |[?？]|என்ன|காட்டு/i;
+registerSureText(async (ctx) => {
+  if (!MINE.test(ctx.text) || !LIST.test(ctx.text) || ctx.text.split(/\s+/).length > 9 || /\b(cancel|change|stop|delete)\b/i.test(ctx.text)) return false;
+  const open = await openRequest(ctx.phone), later = await laterNeed(ctx.phone), have = current(await openMatches(ctx.phone));
+  const lines = [...(open ? [ctx.t(open.status === 'offered' ? 'mr_offered' : 'mr_open', reqVars(ctx, open))] : []), ...(later ? [ctx.t('mr_later', { what: [await needName(ctx, later), ...(later.nextNeed ? [await needName(ctx, later.nextNeed)] : [])].join(', ') })] : []),
+    ...have.slice(0, 5).map((m) => ctx.t('mr_booked', { ...reqVars(ctx, m), name: m.name }))];
+  if (!lines.length) return false;
+  await ctx.reply({ kind: 'text', text: [ctx.t('mr_head'), ...lines.map((x) => `• ${x}`)].join('\n') });
+  return true;
+}, 10);
 
 async function tellStatus(ctx: Ctx, r: LastRequest): Promise<void> {
   const db = await getDb();

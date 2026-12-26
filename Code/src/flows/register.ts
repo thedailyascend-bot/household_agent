@@ -5,12 +5,14 @@ import { randomInt } from 'node:crypto';
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
 import { config } from '../config.js';
-import { registerFlow, route, skippable, type Ctx } from '../conversation/router.js';
+import { registerFlow, registerSureText, route, skippable, type Ctx } from '../conversation/router.js';
 import { offer, registerAction } from '../conversation/actions.js';
 import { areaNames } from '../conversation/areas.js';
 import { outsideArea } from '../services/outside.js';
 import { findPlace } from '../services/places.js';
-import { keywordUnderstander, tradeIn, tradesIn } from '../services/understand.js';
+import { HUMAN } from '../members/support.js';
+import { childWork, joinAs } from '../employment/typed.js';
+import { keywordUnderstander, oneLine, tradeIn, tradesIn } from '../services/understand.js';
 import { startTrade } from '../members/trades.js';
 import { autoCheckFor, queueAutoCheck } from '../members/autoApprove.js';
 import type { TextKey } from '../i18n.js';
@@ -25,7 +27,7 @@ import { getDb } from '../db/index.js';
 import { blockedUntil, signal } from '../safety/reports.js';
 import { setJoinPhoto } from '../members/profilePhoto.js';
 import { cleanSkills, readYears } from '../members/card.js';
-import { addRoles, clearRoles, jobRoles, MAX_ROLES, roleList, roleName as jobRoleName, rolesOf, understandRoles, type JobRole } from '../employment/roles.js';
+import { addRoles, clearRoles, jobRoles, MAX_ROLES, roleList, roleName as jobRoleName, rolesOf, readRoles, understandRoles, type JobRole } from '../employment/roles.js';
 import { attachCompanyDoc, docsOf, DOC_TYPES, MIN_DOCS, type DocType } from '../employment/docs.js';
 
 type Step = 'role' | 'name' | 'birth_year' | 'business' | 'category' | 'location' | 'signboard' | 'reference'
@@ -217,7 +219,7 @@ registerAction({
   name: 'leave_join', about: 'Stop joining and do the thing they just asked for.', needs: 'text', hidden: true,
   plan: async (ctx, value) => {
     const u = await keywordUnderstander.understand(value);
-    if (!u || 'ambiguous' in u || 'property' in u) return null;
+    if (!u || 'ambiguous' in u || 'property' in u) return ctx.state.flow === 'register' || ctx.inbound.kind === 'choice' ? { arg: '', question: ctx.t('leave_join_any', { what: oneLine(value, 80) }) } : null;
     const c = [...(await categories('service')), ...(await categories('shop'))].find((x) => x.slug === u.categorySlug);
     return c ? { arg: '', question: ctx.t('leave_join_q', { what: ctx.lang === 'ta' ? c.name_ta : c.name_en }) } : null;
   },
@@ -227,6 +229,32 @@ registerAction({
   },
 });
 
+// "I will do it later", "stop": the answers stay, and CONTINUE JOINING goes on from there. "wrong name", "go back": one
+// question back. Said while joining, none of these is a name, a year or a job.
+const LATER = /^\W*((ok|okay|no|nah|please|pls)[ ,]+)?((i|we) )?(('ll|will|can|want to) )?((do|finish|complete|join|continue|fill|send)( it| this| that)? (later|tomorrow|after some ?time|afterwards)|later|not now|some other time|exit|quit|leave( it)?|stop( it| this| joining)?|cancel( it| this| joining)?|apram|appuram|appram|pinnadi|naalaikku|nalaiku|vendam|vendaam|venam|(enakku )?(vera )?(onnum|ethuvum|edhuvum) vendam|not interested|no thanks|nothing)( sir| madam| please| pannuren| panren)*\W*$|^\W*(பிறகு|அப்புறம்|நாளைக்கு|நிறுத்து)/i;
+const BACK = /^\W*(go )?back\W*$|\bprevious (question|step|one)\b|\b(wrong|mistake)\b.{0,20}\b(name|year|answer|typed?|entered|number|area|place|work|job)\b|\b(name|year|answer|typed|entered)\b.{0,20}\b(wrong|wrongly|mistake)\b|\bchange (my|the) (name|year|birth year|answer)\b|பின்னால்|தவறாக/i;
+/** Words of a shop or a job, not of a person's name. */
+const NOT_A_NAME = /\b(jobs?|work|worker|shop|shops|stores?|traders?|enterprises|agency|agencies|electricals?|hardwares?|medicals?|stationer\w*|company|driver|delivery|grocer\w*|provisions?|super ?market|bakery|textiles?|experience|have|don'?t|dont|year|salary|plumber|plumbing|electrician|carpenter|painter|mechanic|need|want|how|what|why|when|hello|thanks?)\b|கடை|வேலை|ணும்$|வேண்டும்/i;
+
+const stepsOf = (role: Role): Step[] => ['name', 'birth_year', ...ROLE_STEPS[role], 'id_method'];
+/** The first question of a saved application that has no answer yet. */
+async function firstMissing(m: { id: number; role: Role; full_name: string | null; birth_year: number | null; business_name: string | null; category_id: number | null; experience_years?: number | null; about?: string | null; reference_phone: string | null }): Promise<Step> {
+  const placed = (await (await getDb()).query('select 1 from members where id = $1 and location is not null', [m.id])).rows.length > 0;
+  const has: Partial<Record<Step, boolean>> = { name: !!m.full_name, birth_year: !!m.birth_year, business: !!m.business_name, category: !!m.category_id, location: placed,
+    experience: m.experience_years != null, about: !!m.about, reference: !!m.reference_phone, job_roles: m.role === 'job_seeker' && (await rolesOf(Number(m.id))).length > 0,
+    company_docs: m.role === 'employer' && (await docsOf(Number(m.id))).length >= MIN_DOCS };
+  return stepsOf(m.role).find((s) => !has[s]) ?? 'id_method';
+}
+registerSureText(async (ctx) => {
+  if (!/^\W*(continue|resume|finish|complete)( my| the)? (joining|registration|registering|application|form)\W*$|^\W*சேர்வதைத் தொடர/i.test(ctx.text)) return false;
+  const last = (await (await getDb()).query<{ id: number }>("select id from members where phone = $1 and status = 'draft' order by updated_at desc limit 1", [ctx.phone])).rows[0];
+  const m = last && (await getMember(Number(last.id)));
+  if (!m) { await ctx.startFlow('register'); return true; }
+  await ctx.setState('register', 'name', { memberId: Number(m.id), role: m.role });
+  await go(ctx, await firstMissing(m as any), 'reg_welcome_back');
+  return true;
+}, 2);
+
 async function handle(ctx: Ctx): Promise<void> {
   const step = ctx.state.step as Step;
   const d = ctx.state.data as { memberId: number; role: Role };
@@ -235,22 +263,45 @@ async function handle(ctx: Ctx): Promise<void> {
   const advance = async (from: Step) => {
     // Changing one answer from the summary: back to the summary, not on through the remaining steps.
     if ((d as any).editing) { await ctx.setState('register', 'confirm', { ...d, editing: false }); return prompt(ctx, 'confirm'); }
-    return go(ctx, nextAfter(d.role, from));
+    const to = nextAfter(d.role, from);
+    // "I am a plumber, I want work": the work is known already, and is not asked again
+    if (to === 'category' && d.role === 'worker' && (await getMember(d.memberId))?.category_id) return go(ctx, nextAfter(d.role, to));
+    return go(ctx, to);
   };
 
   if (step === 'role') {
     const role = (id.replace('reg:role:', '') || roleIn(text)) as Role;
-    return ROLES.includes(role) ? chooseRole(ctx, role) : prompt(ctx, 'role');
+    // "need plumber in padi" asks for one; it does not say they are one
+    const asks = /\b(need|send|find|looking for|venum|vendum)\b|வேண்டும்|வேணும்/i.test(text) && !/\b(i am|i'?m|join|register|work|job|velai)\b/i.test(text) && !!(await keywordUnderstander.understand(text));
+    if (ROLES.includes(role) && !asks) return chooseRole(ctx, role);
+    if (text && LATER.test(text)) { await ctx.clearState(); return ctx.reply(ctx.t('form_stopped')); }
+    // nothing is written down yet: a trade joins as a worker, and anything else they want is handled as it is
+    if (text && tradeIn(text) && text.split(/\s+/).length <= 3) return joinAs(ctx, tradeIn(text)!);
+    if (text.split(/\s+/).length >= 2 || text && findPlace(text)) { await ctx.clearState(); return route(ctx.inbound); }
+    return prompt(ctx, 'role');
   }
   // Someone may come back after the draft was cleaned up.
   if (!d.memberId || !(await getMember(d.memberId))) return go(ctx, 'role');
 
+  // a photo or a paper they do not have at hand: nothing is lost, they send it here when they can
+  if (text && ['id_photo', 'selfie', 'profile_photo', 'signboard', 'company_docs'].includes(step) && /\b(later|tomorrow|after ?wards|apram|appuram|not now)\b|பிறகு|அப்புறம்/i.test(text)) return ctx.reply(ctx.t('reg_send_later'));
+  if (text && childWork(text)) return ctx.reply({ kind: 'text', text: ctx.t('no_child_work') });
+  if (text && LATER.test(text)) { await ctx.clearState(); return ctx.reply(ctx.t('reg_paused')); }
+  if (text && BACK.test(text) && step !== 'confirm') {
+    const order = stepsOf(d.role), at = order.indexOf(step);
+    const to = /\bname\b|பெயர்/i.test(text) ? 'name' : /\b(year|birth)\b/i.test(text) ? 'birth_year' : at > 0 ? order[at - 1]! : at < 0 ? step : 'name';
+    return go(ctx, to, to === 'name' ? 'ask_name_change' : 'reg_back');
+  }
+
+  if (text && HUMAN.test(text) && (await offer(ctx, 'talk_to_team', text))) return;
+  if (text && step === 'name' && text.split(/\s+/).length >= 4 && /\b(want|need|hire|hiring|looking for|find)\b|ணும்|வேண்டும்/i.test(text) && (await offer(ctx, 'leave_join', text))) return;
   // a need typed in the middle of joining ("actually I need a plumber in Padi") is not a name or a year
   if (text && ['name', 'birth_year', 'location', 'experience'].includes(step) && text.split(/\s+/).length >= 3 && /\b(need|want|venum|vendum|send|broken|leak\w*|not working|repair)\b|வேண்டும்|வேணும்/i.test(text)
     && (await keywordUnderstander.understand(text)) && (await offer(ctx, 'leave_join', text))) return;
 
   switch (step) {
     case 'name':
+      if (NOT_A_NAME.test(text)) return go(ctx, 'name', 'ask_name_person');
       if (text.split(/\s+/).length > 6 || !/^[\p{L}\p{M} .'-]{2,60}$/u.test(text) || !/\p{L}/u.test(text)) return go(ctx, 'name', 'ask_name_again');
       await updateMember(d.memberId, { full_name: text.replace(/\s+/g, ' ') });
       return advance('name');
@@ -258,6 +309,8 @@ async function handle(ctx: Ctx): Promise<void> {
     case 'birth_year': {
       const typed = text.match(/(?:^|\D)((?:19|20)\d{2})(?!\d)/)?.[1] ?? ''; // "1990", "born in 1990", "12/05/1990"
       const year = Number(typed);
+      // "I want to hire 2 delivery boys": something else they want; asked, never answered with the same question again
+      if (!typed && text.split(/\s+/).length >= 2 && /\p{L}{3}.*\p{L}{3}/u.test(text) && !/\b(born|birth|year|age|old|nineteen|eighty|seventy|sixty)\b|பிறந்/i.test(text) && (await offer(ctx, 'leave_join', text))) return;
       if (!typed || year < 1920 || year > istYear()) return go(ctx, 'birth_year', 'bad_birth_year');
       if (istYear() - year < MIN_AGE) {
         const m = await getMember(d.memberId);
@@ -292,6 +345,19 @@ async function handle(ctx: Ctx): Promise<void> {
       if (id.startsWith('reg:jr:more:')) return rolesPage(ctx, Number(id.split(':')[3]) || 0);
       if (id === 'reg:jr:add') return rolesPage(ctx, 0);
       if (id === 'reg:jr:done') return (await rolesOf(d.memberId)).length ? advance('job_roles') : rolesPage(ctx, 0, `${ctx.t('jr_none')}\n\n`);
+      if (text && !(await readRoles(text)).roles.length) {
+        // a plumber or an electrician is our own kind of work: customers' jobs, not a company's
+        const trade = tradeIn(text), cat = trade && (await categories('service')).find((c) => c.slug === trade);
+        const now = cat && (await getMemberFor(ctx.phone, 'worker'));
+        if (cat && (!now || now.status === 'draft')) {
+          const old = await getMember(d.memberId), m = await startDraft(ctx.phone, 'worker');
+          await updateMember(Number(m.id), { full_name: old?.full_name, birth_year: old?.birth_year, category_id: cat.id });
+          await ctx.reply(ctx.t('join_trade'));
+          await ctx.setState('register', 'location', { memberId: Number(m.id), role: 'worker' });
+          return prompt(ctx, 'location');
+        }
+        if (findPlace(text) || /^\W*\d+\s*(years?|yrs?|varusham)?\W*$/i.test(text)) return rolesPage(ctx, 0); // asked for later: never read as a job
+      }
       let picked: JobRole[] = [];
       let unknown: string[] = [];
       if (id.startsWith('reg:jr:')) { const r = (await jobRoles()).find((x) => x.id === Number(id.split(':')[2])); if (r) picked = [r]; }

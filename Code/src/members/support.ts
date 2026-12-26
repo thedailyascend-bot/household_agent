@@ -5,8 +5,12 @@ import { alertAdmins } from '../admin/alerts.js';
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
-import { registerAction } from '../conversation/actions.js';
-import { norm, registerChoice, registerCommand, registerFlow, route, type Ctx } from '../conversation/router.js';
+import { offer, registerAction } from '../conversation/actions.js';
+import { smallTalkOf } from '../conversation/smallTalk.js';
+import { lastOut } from '../conversation/typedTap.js';
+import { keywordUnderstander } from '../services/understand.js';
+import { norm, registerChoice, registerCommand, registerFlow, registerSureText, route, type Ctx } from '../conversation/router.js';
+import { privacyLink } from '../privacy/consent.js';
 import { jobWords } from '../flows/workerSays.js';
 import { t, type Lang } from '../i18n.js';
 import { send, type SendStatus } from '../messaging/outbox.js';
@@ -58,6 +62,16 @@ export const TRADE_WAITING_SQL = (phone: string) => `exists (select 1 from membe
 export const MEMBER_SQL = (phone: string) => `exists (select 1 from members sm where sm.phone = ${phone})`;
 export const WAITING_SQL = (s: string) => `(${s}.status = 'open' and (${s}.waiting_team or ${TRADE_WAITING_SQL(`${s}.phone`)}))`;
 
+const HOUSE_OR_JOB = /வீடு.{0,20}(வாடகை|வேணும்|வேண்டும்|வாங்க)|வேலைக்கு\s*சேர|\b(house|flat|home|veedu)\b.{0,15}\b(for rent|rent|vadagai|venum)\b/i;
+const NEW_NEED = /\b(need|want|looking for|find|send|venum|vendum)\b|வேண்டும்|வேணும்/i;
+/** Still about what went wrong: never offered as a new job. */
+const OLD_TROUBLE = /\b(he|she|him|her|they|money|refund|back|paid|pay|complain\w*|broke|damage\w*|account|profile|score|customer)\b/i;
+registerAction({
+  name: 'leave_support', about: 'Look for what they need while the team answers.', hidden: true, needs: 'text',
+  plan: async (ctx) => ({ arg: '', question: ctx.t('sup_need_q') }),
+  run: async (ctx, _arg, value) => { await ctx.clearState(); await route({ phone: ctx.phone, channel: 'sim', kind: 'text', text: value }); },
+});
+
 registerFlow('support', {
   start: (ctx) => startSupport(ctx),
   raw: true,
@@ -70,8 +84,18 @@ registerFlow('support', {
       : ctx.inbound.kind === 'location' ? `${ctx.inbound.name ?? ctx.inbound.address ?? 'Location'} (${ctx.inbound.lat.toFixed(5)}, ${ctx.inbound.lng.toFixed(5)})`
       : ctx.inbound.kind === 'contact' ? `${ctx.inbound.name}: ${ctx.inbound.number}` : '';
     if (!body) return ctx.reply(ctx.t('sup_only'));
+    const end = [{ id: 'sup:end', title: ctx.t('sup_btn_end') }];
     await ctx.setState('support', 'talk', { at: clock.now().getTime() });
-    if (await fromMember(ctx.phone, body, photo)) await ctx.reply({ kind: 'buttons', text: ctx.t('sup_got'), buttons: [{ id: 'sup:end', title: ctx.t('sup_btn_end') }] });
+    if (await fromMember(ctx.phone, body, photo)) return ctx.reply({ kind: 'buttons', text: ctx.t('sup_got'), buttons: end });
+    if (photo) return ctx.reply({ kind: 'buttons', text: ctx.t('sup_added'), buttons: end });
+    // told once, then quiet; but a need of its own is offered at once, thanks are answered, and a question is told
+    // that it has reached the team
+    if (smallTalkOf(body) === 'thanks') return ctx.reply({ kind: 'buttons', text: ctx.t('sup_thanks'), buttons: end });
+    if (/\bprivacy (policy|link|page)\b|தனியுரிமைக்? கொள்கை/i.test(body) && privacyLink(ctx)) return ctx.reply({ kind: 'text', text: ctx.t('sup_privacy', { link: privacyLink(ctx) }) });
+    const u = NEW_NEED.test(body) && !OLD_TROUBLE.test(body) ? await keywordUnderstander.understand(body) : null;
+    if (((u && !('ambiguous' in u)) || HOUSE_OR_JOB.test(body)) && (await offer(ctx, 'leave_support', body))) return;
+    const quiet = !!smallTalkOf(body) || /^\W*(ok\w*|hi|hello|hmm+|yes|no|seri|sari|சரி)\W*$/i.test(body);
+    if (!quiet) await ctx.reply({ kind: 'buttons', text: ctx.t((await lastOut(ctx.phone))?.text === ctx.t('sup_added') ? 'sup_more' : 'sup_added'), buttons: end });
   },
 });
 
@@ -82,7 +106,16 @@ registerChoice('sup:', async (ctx, id) => {
 });
 
 const WORDS = new Set(['support', 'contact support', 'worker support', 'customer support', 'customer care', 'customer service', 'helpline', 'help line', 'talk to team', 'talk to your team', 'talk to support', 'contact team', 'உதவி குழு', 'குழுவிடம் பேசு']);
-const HUMAN = /\b(talk|speak|chat|contact|connect|pesa\w*|pesan\w*)\b.{0,25}\b(team|support|human|real person|staff|office|admin|manager|customer (care|support|service))\b|\b(team|support|human|office|admin|manager|customer care)\b.{0,15}\b(pesa\w*|pesan\w*)\b|குழுவிடம்.{0,10}பேச/i;
+/** Members: what only our team can change or settle. It is written down for them, never just promised. */
+const TEAM_ONLY = /\b(change|changed|update|correct|new)\b.{0,12}\b(my )?(phone |mobile |whatsapp |shop |work )?(number|name|area|location|address|place)\b|\bcustomers?\b.{0,25}\b(bad(ly)?|rude(ly)?|abus\w*|shout\w*|scold\w*|threat\w*|cheat\w*|insult\w*|hit|touch\w*|(did ?n[o']?t|not|never|no|refus\w*) (pay\w*|paid|give|gave)|not (at|in) (the )?(home|house))\b/i;
+registerSureText(async (ctx) => {
+  if (!TEAM_ONLY.test(ctx.text) || /[?？]/.test(ctx.text) || ctx.text.split(/\s+/).length > 30) return false;
+  const db = await getDb();
+  const member = (await db.query("select 1 from members where phone = $1 and status in ('verified', 'suspended')", [ctx.phone])).rows.length > 0;
+  if (!member || (await db.query("select 1 from requests where seeker_phone = $1 and status in ('searching', 'offered')", [ctx.phone])).rows.length) return false;
+  return offer(ctx, 'talk_to_team', ctx.text);
+}, 15);
+export const HUMAN = /\b(talk|speak|chat|contact|connect|pesa\w*|pesan\w*)\b.{0,25}\b(team|support|human|real person|staff|office|admin|manager|customer (care|support|service))\b|\b(team|support|human|office|admin|manager|customer care)\b.{0,15}\b(pesa\w*|pesan\w*)\b|(குழுவிடம்|ஆளுகிட்ட|ஆள்கிட்ட|ஆளிடம்|மனிதரிடம்|மனுஷங்க\S*).{0,10}பேச/i;
 /** "i want to talk to your team" says nothing more; "the customer did not pay me" is the message itself. */
 const saysMore = (x: string) => x.replace(HUMAN, ' ').replace(/\b(i|we|want|need|to|please|can|could|you|your|the|a|with|someone|me|my|in|is|there|any|how|do|sir|madam|now)\b/gi, ' ').split(/[^\p{L}\p{M}]+/u).filter(Boolean).length >= 2;
 registerCommand((x) => WORDS.has(norm(x)), (ctx) => startSupport(ctx));

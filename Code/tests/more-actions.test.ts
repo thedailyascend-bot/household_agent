@@ -197,7 +197,7 @@ test('a question to the shops that have the item; their Yes reaches the customer
   await tap(shop.phone, `job:avail:${a.id}`);
   await text(c, 'do they have it in 1 inch?');
   const ask = await lastOut(c);
-  assert.match(ask.text, /Shall I ask the 1 shops that have it/);
+  assert.match(ask.text, /Shall we ask the 1 shops that have it/);
   await tap(c, ids(ask)[0]!);
   const toShop = await lastOut(shop.phone);
   assert.match(toShop.text, /do they have it in 1 inch\?/);
@@ -393,7 +393,7 @@ test('everyday words are read; common questions are answered without the AI', as
   assert.equal(notOffered('need a mason'), 'masons and building work');
   assert.equal(notOffered('i want driver job'), undefined);
   const c = await person('Asks Things');
-  for (const [w, re] of [['how much does it cost?', /free for customers/], ['is it safe?', /ID-verified/], ['how does this work', /Tell me what you need and your area/]] as const) {
+  for (const [w, re] of [['how much does it cost?', /free for customers/], ['is it safe?', /ID-verified/], ['how does this work', /Tell us what you need and your area/]] as const) {
     await text(c, w);
     assert.match((await lastOut(c)).text, re, w);
   }

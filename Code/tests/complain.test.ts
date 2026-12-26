@@ -1,5 +1,5 @@
 // A complaint in the customer's own words is handled in the chat: no "which request?" list, no reasons list.
-// Sorry, asked first with the person's name, recorded on yes, then "Shall I find another carpenter?" answered with a typed yes.
+// Sorry, asked first with the person's name, recorded on yes, then "Shall we find another carpenter?" answered with a typed yes.
 Object.assign(process.env, {
   DATA_DIR: 'memory', DATABASE_URL: '', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '',
   META_APP_SECRET: 'test-app-secret', META_VERIFY_TOKEN: 'test-verify', META_PHONE_NUMBER_ID: '', META_ACCESS_TOKEN: '',
@@ -75,13 +75,13 @@ test('"he did not come, not picking the phone": sorry, recorded, then a typed ye
 
   await text(c, 'he was not contacted us , and not atting the phone');
   const asked1 = await lastOut(c);
-  assert.match(asked1.text, /Shall I record that Joseph \(Carpenter\) did not come or answer\?/);
+  assert.match(asked1.text, /Shall we record that Joseph \(Carpenter\) did not come or answer\?/);
   assert.equal((await q('select 1 from reports where request_id = $1', [r.id])).length, 0, 'nothing on record before the yes');
   await text(c, 'yes');
   const reply = await lastOut(c);
   assert.equal(reply.kind, 'text', 'no lists, no buttons');
-  assert.match(reply.text, /Thank you for telling us\. I have noted that Joseph did not come or answer/);
-  assert.match(reply.text, /Shall I find another Carpenter near Korattur for you\? Just reply yes or no\./);
+  assert.match(reply.text, /Thank you for telling us\. We have noted that Joseph did not come or answer/);
+  assert.match(reply.text, /Shall we find another Carpenter near Korattur for you\? Just reply yes or no\./);
   const [rep] = await q<any>('select reason, status from reports where request_id = $1', [r.id]);
   assert.equal(rep.reason, 'no_show');
   assert.equal((await reqs(c)).at(-1).outcome, 'no_show');
@@ -109,19 +109,19 @@ test('the real chat: "no resonpone", Find someone else, then "they not revice th
   const c = await person('No Response Customer');
   const r = await matched(c, joseph);
   await text(c, 'no resonpone');
-  assert.match((await lastOut(c)).text, /Shall I record that Joseph \(Carpenter\) did not come or answer\?/);
+  assert.match((await lastOut(c)).text, /Shall we record that Joseph \(Carpenter\) did not come or answer\?/);
   await tap(c, `act:yes:change_person:${r.id}`);
   assert.match((await lastOut(c)).text, /Shall we arrange someone else/);
   await text(c, 'they not revice the calls and rosponce from them');
-  assert.match((await lastOut(c)).text, /Shall I record that Joseph \(Carpenter\) did not come or answer\?/);
+  assert.match((await lastOut(c)).text, /Shall we record that Joseph \(Carpenter\) did not come or answer\?/);
   assert.equal((await q('select 1 from reports where request_id = $1', [r.id])).length, 0, 'nothing on record before the yes');
   await text(c, 'yes');
-  assert.match((await lastOut(c)).text, /Shall I find another Carpenter near Korattur/);
+  assert.match((await lastOut(c)).text, /Shall we find another Carpenter near Korattur/);
   await text(c, 'yes');
   assert.equal((await reqs(c)).length, 2, 'others are asked');
   // now others are being asked: "no response" is about this search, not a complaint about anyone
   await text(c, 'no response');
-  assert.doesNotMatch(JSON.stringify(await lastOut(c)), /Shall I record|What do you need help with/);
+  assert.doesNotMatch(JSON.stringify(await lastOut(c)), /Shall we record|What do you need help with/);
 });
 
 test('words nobody can read, twice, about the person: asked about them, never "what do you need help with?"', async () => {
@@ -131,10 +131,10 @@ test('words nobody can read, twice, about the person: asked about them, never "w
   await text(c, 'zzqq hmm');
   assert.match((await lastOut(c)).text, /Is this about Joseph/);
   await text(c, 'they zzqq the bbrr');
-  assert.match((await lastOut(c)).text, /Do you want me to record a complaint about Joseph\?/);
+  assert.match((await lastOut(c)).text, /Do you want us to record a complaint about Joseph\?/);
   await tap(c, 'act:no');
   await text(c, 'ac remote not responding');
-  assert.doesNotMatch(JSON.stringify(await lastOut(c)), /Shall I record/);
+  assert.doesNotMatch(JSON.stringify(await lastOut(c)), /Shall we record/);
 });
 
 test('"no" drops the offer; anything else is handled as usual', async () => {
@@ -142,7 +142,7 @@ test('"no" drops the offer; anything else is handled as usual', async () => {
   const c = await person('Second Customer');
   await matched(c, joseph);
   await text(c, 'he charged me double the price');
-  assert.match((await lastOut(c)).text, /Shall I record a complaint about Joseph \(Carpenter\): overcharged\?/);
+  assert.match((await lastOut(c)).text, /Shall we record a complaint about Joseph \(Carpenter\): overcharged\?/);
   await text(c, 'yes');
   const reply = await lastOut(c);
   assert.match(reply.text, /noted it against Joseph \(overcharged\)/);

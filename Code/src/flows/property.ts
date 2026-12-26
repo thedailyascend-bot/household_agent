@@ -6,7 +6,7 @@
 //    told that someone chose it (never the seeker's name or number). Seekers' details never go to brokers.
 //  PROPERTY <ID> (from the QR) sends that listing's private link.
 import { config } from '../config.js';
-import { joinOrMenu, norm, registerChoice, registerCommand, registerDirectText, registerFlow, setNeedStarter, skippable, type Ctx } from '../conversation/router.js';
+import { joinOrMenu, norm, registerChoice, registerCommand, registerDirectText, registerFlow, registerSureText, route, setNeedStarter, skippable, type Ctx } from '../conversation/router.js';
 import { getDb } from '../db/index.js';
 import type { TextKey } from '../i18n.js';
 import { send } from '../messaging/outbox.js';
@@ -17,7 +17,7 @@ import { LISTING_FEE } from '../billing/rules.js';
 import { BADGE } from '../privacy/policy.js';
 import {
   CITY_RADIUS_KM, buildSheet, byPropertyId, closeListing, editListing, formatPrice, listerFor, listingLimit,
-  logNoListing, parsePrice, publish, renewListing, searchWithAlternatives, titleOf, type Diff, type ListingEdit, type PType, type Purpose, type Search,
+  logNoListing, parsePrice, publish, renewListing, searchListings, searchWithAlternatives, titleOf, type Diff, type ListingEdit, type PType, type Purpose, type Search,
   type SearchOption,
 } from '../property/listings.js';
 import { makeLink } from '../property/links.js';
@@ -472,6 +472,42 @@ registerChoice('prop:more', async (ctx) => {
   if (!d) { await ctx.reply(ctx.t('s_ended')); return go(ctx, 'menu', {}); }
   return sendOptions(ctx, d, await searchWithAlternatives(searchOf(d), ctx.phone));
 });
+// "show more", "any others?" under the houses: the next ones, never the same three again
+registerSureText(async (ctx) => {
+  if (!openSearch(ctx) || !/^\W*(please |pls |can you |ok )?(show |see |send |any |give )*(me )?(some )?(more|others?|next|other (options?|houses?|ones?|places?|flats?))( (options?|houses?|ones?|places?|flats?|please|pls))*\W*$|^\W*(innum|vera) (veedu|irukk?a|kaattu\w*)/i.test(ctx.text)) return false;
+  await route({ phone: ctx.phone, channel: 'sim', kind: 'choice', id: 'prop:more', title: ctx.text });
+  return true;
+}, 12);
+
+// "any with parking?" under the houses: not something a listing tells us, so never the same list again
+const FEATURE = /\b(parking|car park|lift|elevator|furnished|semi furnished|balcony|borewell|metro water|ground floor|first floor|top floor|pets?|gym|security|vastu|east facing|power backup|garden|terrace)\b/i;
+registerSureText(async (ctx) => {
+  const f = openSearch(ctx) ? FEATURE.exec(ctx.text)?.[1] : undefined;
+  if (!f || findPlace(ctx.text) || ctx.text.split(/\s+/).length > 9) return false;
+  await ctx.reply({ kind: 'text', text: ctx.t('prop_feature', { what: f.toLowerCase() }) });
+  return true;
+}, 13);
+
+// "what is the rent for a 1 BHK there?": said from the houses we really have, never a guess
+const RENT_ASK = /\b(how much|what is|what'?s|whats|generally|average|usual\w*|approx\w*|evlo|evvalavu)\b|எவ்வளவு/i, RENT = /\brents?\b|\bvada?gai\b|வாடகை/i, HOME = /\b\d ?bhk\b|\b(house|houses|flat|flats|home|veedu|room)\b|வீடு/i;
+registerSureText(async (ctx) => {
+  const text = ctx.text;
+  if (!RENT_ASK.test(text) || !RENT.test(text) || !HOME.test(text) || text.split(/\s+/).length > 16 || openSearch(ctx)) return false;
+  const p = findPlace(text) ?? (await lastPlace(ctx.phone));
+  if (!p) return false;
+  const bhk = Number(/\b(\d) ?bhk\b/i.exec(text)?.[1]) || undefined;
+  const found = await searchListings({ purpose: 'rent', bhk, lat: p.lat, lng: p.lng, area: p.name }, ctx.phone);
+  const what = bhk ? `${bhk} BHK` : ctx.t('rr_house');
+  if (!found.length) { await ctx.reply(ctx.t('rr_none', { what, area: p.name })); return true; }
+  const prices = found.map((l) => Number(l.price)), low = Math.min(...prices), high = Math.max(...prices), money = (n: number) => formatPrice(n, 'rent', ctx.lang);
+  await ctx.reply({ kind: 'text', text: ctx.t(low === high ? 'rr_one' : 'rr_range', { what, area: p.name, low: money(low), high: money(high), n: found.length }) });
+  return true;
+}, 12);
+async function lastPlace(phone: string): Promise<{ name: string; lat: number; lng: number } | undefined> {
+  const r = (await (await getDb()).query<any>('select location_name as name, st_y(location::geometry) as lat, st_x(location::geometry) as lng from requests where seeker_phone = $1 and location_name is not null order by id desc limit 1', [phone])).rows[0];
+  return r && { name: r.name, lat: Number(r.lat), lng: Number(r.lng) };
+}
+
 registerChoice('prop:area', async (ctx) => {
   const d = openSearch(ctx);
   if (!d) { await ctx.reply(ctx.t('s_ended')); return go(ctx, 'menu', {}); }

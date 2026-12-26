@@ -16,6 +16,7 @@ import { registerFollowup } from '../services/engine.js';
 import { answerAppeal, fileAppeal, fileReport, setAppealNote, signal } from './reports.js';
 import { REASON_ORDER, RULES } from './rules.js';
 import { registerAction } from '../conversation/actions.js';
+import { registerTypedTap, shownChoices } from '../conversation/typedTap.js';
 
 const DAY = 86400_000;
 
@@ -52,6 +53,16 @@ async function askStars(ctx: Ctx, requestId: number): Promise<void> {
     rows: [5, 4, 3, 2, 1].map((n) => ({ id: `fu:rate:${requestId}:${n}`, title: `${'★'.repeat(n)}${'☆'.repeat(5 - n)}` })),
   }] });
 }
+
+// "5", "4 stars", "five": the stars they were just asked for
+const STARS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+registerTypedTap(async (ctx) => {
+  const m = /^\W*(?:give |gave |i give |i'?ll give )?([1-5]|one|two|three|four|five)\s*(?:stars?|\/\s*5|out of (?:5|five))?\W*$/i.exec(ctx.text) ?? /^\s*((?:⭐|★){1,5})\uFE0F?\s*$/u.exec(ctx.text);
+  if (!m) return null;
+  const n = STARS[m[1]!.toLowerCase()] ?? (Number(m[1]) || [...m[1]!].filter((c) => c === '⭐' || c === '★').length);
+  const o = (await shownChoices(ctx.phone)).flatMap((x) => x.options).find((x) => new RegExp(`^fu:rate:\\d+:${n}$`).test(x.id));
+  return o ?? null;
+});
 
 async function askReason(ctx: Ctx, requestId: number): Promise<void> {
   await ctx.reply({ kind: 'list', text: ctx.t('rep_ask'), buttonLabel: ctx.t('menu_button'), sections: [{

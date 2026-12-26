@@ -17,13 +17,15 @@ import { cleanJob, keepFacts } from '../services/cleanJob.js';
 import { keepForLater } from './laterNeed.js';
 import { employerOf } from '../employment/hire.js';
 import { areaOf, findPlace, PLACES } from '../services/places.js';
-import { keywordUnderstander, NOT_OFFERED_NAMES as NAMES, notOffered, splitNeeds, oneLine, understander, urgencyOf, type Module, type Understanding, type Urgency } from '../services/understand.js';
+import { keywordUnderstander, mentionsWork, NOT_OFFERED_NAMES as NAMES, notOffered, splitNeeds, oneLine, understander, urgencyOf, type Module, type Understanding, type Urgency } from '../services/understand.js';
 
 // typed: they wrote the need in their own words, so only what is truly missing is asked (no "when?": today)
 export interface Draft {
   module?: Module; categoryId?: number; description?: string; urgency?: Urgency; lat?: number; lng?: number; locationName?: string; text?: string; typed?: boolean;
   /** A set time ("tomorrow 10am"): at = ms. */
   when?: { at: number; label: string };
+  /** The third of three needs said in one message; waits after this one. */
+  nextNeed?: Draft;
   /** A photo of the problem, sent while asking. */
   photo?: string;
   /** Door number and street from their words, only for the worker they choose; and a demand we do not pass on. */
@@ -106,6 +108,8 @@ async function blockedByOpen(ctx: Ctx, wanted?: Draft, slug?: string): Promise<b
     const numbers = (s: string): string[] => s.match(/\d+(?:[./]\d+)?/g) ?? [];
     const words = cleanJob(ctx.text).text.replace(/^(oh|no|sorry|oops|wait|please|make it|i mean)[\s,]+/i, '');
     if (numbers(words).some((n) => !numbers(open.description ?? '').includes(n)) && (await offer(ctx, 'add_details', words))) return true;
+    const its = (await (await getDb()).query<{ slug: string }>('select slug from categories where id = $1', [open.category_id])).rows[0]?.slug ?? '';
+    if (addsNew(ctx.text, open, its) && (await offer(ctx, 'add_details', ctx.text))) return true;
     await ctx.reply({ kind: 'buttons', text: ctx.t('svc_open_same', old), buttons: [{ id: `act:yes:cancel_request:${open.id}`, title: ctx.t('clr_btn_cancel') }] });
     return true;
   }
@@ -121,6 +125,14 @@ async function blockedByOpen(ctx: Ctx, wanted?: Draft, slug?: string): Promise<b
   await ctx.reply({ kind: 'buttons', text: ctx.t('switch_q', { ...old, what }), buttons: [
     { id: `act:yes:switch_request:${open.id}`, title: ctx.t('switch_yes') }, { id: `act:yes:later_need:${open.id}`, title: ctx.t('switch_later') }, { id: 'act:no', title: ctx.t('act_no') }] });
   return true;
+}
+/** "switch board sparking" under "need electrician": work they have not told us yet. A repeat ("plumber fast") is not. */
+const SAID_AGAIN = /^(need\w*|want\w*|please|plumber|plumbing|electrician|electrical|carpenter|painter|painting|mechanic|worker|someone|person|send|come|coming|home|house|today|tomorrow|quick\w*|urgent\w*|fast|still|same|also|work\w*|repair\w*|problem|issue|venum|vendum|udane|with|from|this|that|have|here|there|when|will|find)$/;
+function addsNew(text: string, open: { description: string | null; location_name: string | null; module: string }, slug: string): boolean {
+  if (/[?？]/.test(text) || open.module !== 'service' || text.split(/\s+/).length > 25) return false;
+  const known = `${open.description ?? ''} ${open.location_name ?? ''}`.toLowerCase();
+  const fresh = (text.toLowerCase().match(/[\p{L}\p{M}]{4,}/gu) ?? []).filter((w) => !SAID_AGAIN.test(w) && !known.includes(w.slice(0, 5)) && !findPlace(w));
+  return fresh.length > 0 && !!mentionsWork(text, 'service', slug);
 }
 /** "Electrician in Padi", "LED bulb in Korattur" */
 export async function needName(ctx: Ctx, d: Draft): Promise<string> {
@@ -217,9 +229,10 @@ registerSureText(async (ctx) => {
       ...(w ? { when: { at: w.at.getTime(), label: w.label } } : {}), ...(u.place ? { lat: u.place.lat, lng: u.place.lng, locationName: u.place.name } : {}),
       ...(whole.address ? { addressNote: whole.address } : {}), ...(whole.fair ? { unfair: true } : {}) });
   }
-  const [first, second] = drafts as [Draft, Draft];
-  await keepForLater(ctx.phone, second);
-  await ctx.reply(ctx.t('two_needs', { first: await needName(ctx, first), second: await needName(ctx, second) }));
+  const [first, second, third] = drafts as [Draft, Draft, Draft?];
+  await keepForLater(ctx.phone, third ? { ...second, nextNeed: third } : second);
+  await ctx.reply(third ? ctx.t('three_needs', { first: await needName(ctx, first), second: await needName(ctx, second), third: await needName(ctx, third) })
+    : ctx.t('two_needs', { first: await needName(ctx, first), second: await needName(ctx, second) }));
   await next(ctx, first);
   return true;
 }, 70);
@@ -365,7 +378,9 @@ registerDirectText(async (ctx) => {
 }, 'service');
 
 registerCommand((text) => ['cancel', 'cancel request', 'ரத்து', 'ரத்து செய்'].includes(norm(text)), async (ctx) => {
+  if (ctx.state.flow === 'register') { await ctx.clearState(); return ctx.reply(ctx.t('reg_paused')); } // the form they are in, not an older request
   const cancelled = await cancelOpen(ctx.phone);
+  if (!cancelled && ctx.state.flow) { await ctx.clearState(); return ctx.reply(ctx.t('form_stopped')); } // "cancel" in the middle of a form is about the form
   if (!cancelled && (await offer(ctx, 'cancel_match'))) return; // already matched: asks, then tells that person
   await ctx.reply(ctx.t(cancelled ? 'svc_cancelled' : 'svc_nothing_to_cancel'));
   if (cancelled) await isSettled(ctx.phone);

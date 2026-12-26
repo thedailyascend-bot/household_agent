@@ -75,12 +75,15 @@ registerAction({
     const p = past.find((x) => x.full_name.toLowerCase().split(/\s+/).some((w) => w.length > 2 && words.includes(w))) ?? past[0]!;
     return { arg: String(p.id), question: ctx.t('ba_q', { name: p.full_name, category: ctx.lang === 'ta' ? p.name_ta : p.name_en }) };
   },
-  run: async (ctx, arg) => {
+  run: async (ctx, arg, value) => {
     const p = (await pastHelpers(ctx.phone)).find((x) => String(x.id) === arg);
     const db = await getDb();
     const r = p && (await lastRequestById(ctx.phone, p.id));
     if (!p || !r) return;
-    await requestLike(ctx, r, { preferredMemberId: Number(p.member_id) });
+    // "the same guy again for the bathroom": the new work, not the old one's words
+    const work = /\bfor\s+(?:the |my |a |an |our )?([\p{L}\p{M}][\p{L}\p{M}\p{N} ]{3,60})$/iu.exec(value.trim())?.[1];
+    const other = work && !/^(me|us|today|tomorrow|now|this|that|same|help|work|job)\b/i.test(work) ? oneLine(cleanJob(work).text, 80) : '';
+    await requestLike(ctx, other ? { ...r, description: other } : r, { preferredMemberId: Number(p.member_id) });
     await audit({ actor: 'system', action: 'request.book_again', data: { previous: p.id } });
     void db;
   },
@@ -91,18 +94,23 @@ async function lastRequestById(phone: string, id: number) {
 }
 
 // ---------------------------------------------------------------- a set time
+/** "tomorrow 9 am", "2nd floor, no lift": said plainly about their own request, so it is done at once (saying it again
+ *  changes it). A question ("can I change the time?") is asked back. */
+const saidOutright = (ctx: Ctx) => ctx.inbound.kind === 'text' && !/[?？]/.test(ctx.text) && !/\b(can|could|may|shall) (i|we|you)\b/i.test(ctx.text);
+/** Nothing but a time: "tomorrow morning 9", "evening 5 manikku". */
+const ONLY_TIME = /^\W*(?:(?:ok|only|please|pls|tomorrow|tmrw|today|morning|afternoon|evening|night|noon|naalaiku?|naalaikku|innaiku|innaikku|kaalai\w*|maalai\w*|at|by|around|after|before|on|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\d{1,2}(?:[:.]\d\d)?|am|pm|mani\w*|o'?clock|will do|podhum|vaanga)\W*|\d{1,2}(?:[:.]\d\d)?(?:am|pm)\W*)+$/i;
 registerAction({
   name: 'set_time',
   needs: 'time',
   about: 'Set or change the time they want the worker for their open request (e.g. "tomorrow 10am"). Value: the time in their words.',
-  rule: (t) => /\b(come|make it|change (the )?time|reschedule|at|by)\b/.test(t) && !!readWhen(t),
+  rule: (t) => (/\b(come|make it|change (the )?time|reschedule|at|by)\b/.test(t) || ONLY_TIME.test(t)) && !!readWhen(t),
   order: 25,
   plan: async (ctx, value) => {
     const r = await openRequest(ctx.phone);
     if (!r || r.module !== 'service') return null;
     if (value === PROBE) return { arg: '' };
     const w = readWhen(value);
-    return w ? { arg: `${r.id}:${w.at.getTime()}`, question: ctx.t('st_q', { when: w.label, ...reqVars(ctx, r) }) } : null;
+    return w ? { arg: `${r.id}:${w.at.getTime()}`, ...(saidOutright(ctx) && readWhen(ctx.text)?.label === w.label ? {} : { question: ctx.t('st_q', { when: w.label, ...reqVars(ctx, r) }) }) } : null;
   },
   run: async (ctx, arg, value) => {
     const r = await openRequest(ctx.phone);
@@ -174,7 +182,7 @@ registerAction({
     if (value === PROBE) return { arg: '' };
     const m = value.trim().match(/^(?:add|note|also|details?|more details?|extra)\s*[:\-]\s*(.+)$/i) ?? value.trim().match(/^(?:please )?add (?:that |this )?(.+)$/i);
     const extra = oneLine(cleanJob(m?.[1] ?? value).text, 150); // everyone asked sees it: no numbers, links or address
-    return extra ? { arg: String(r.id), question: ctx.t('ad_q', { extra }) } : null;
+    return extra ? { arg: String(r.id), ...(saidOutright(ctx) ? {} : { question: ctx.t('ad_q', { extra }) }) } : null;
   },
   run: async (ctx, arg, value) => {
     const r = await openRequest(ctx.phone);
@@ -183,8 +191,8 @@ registerAction({
     const extra = oneLine(cleanJob(m?.[1] ?? value).text, 150); // everyone asked sees it: no numbers, links or address
     const db = await getDb();
     await db.query('update requests set description = left(concat_ws($3::text, description, $2::text), 400), updated_at = $4 where id = $1', [r.id, extra, '; ', clock.now()]);
-    const n = await tellAsked(r.id, 'upd_details', () => ({ extra }));
-    await ctx.reply(ctx.t('ad_done', { n }));
+    await tellAsked(r.id, 'upd_details', () => ({ extra }));
+    await ctx.reply(ctx.t('ad_done', { extra }));
   },
 });
 

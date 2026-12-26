@@ -62,11 +62,13 @@ export function readWhen(text: string, now = clock.now()): When | undefined {
   const NOT_HOUR = String.raw`(?!\s*(?:km|m\b|meter|metre|kg|bhk|pcs|inch|floor|rs|rupees|people|person|\/|-?\d|(?:[a-z]+ )?(?:street|road|nagar|avenue|cross)))`;
   const clockTime = t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])/) ?? t.match(/\b(\d{1,2})(?:[:.](\d{2}))?()\s*(?:mani(?:kku|ku)?|o'? ?clock|மணி)/)
     ?? t.match(new RegExp(String.raw`\b(?:at|by|around)\s+(\d{1,2})(?:[:.](\d{2}))?\b()${NOT_HOUR}`));
+  // "tomorrow morning 9", "evening 5.30"
+  const afterPart = clockTime ?? t.match(new RegExp(String.raw`\b${PART}\s+(\d{1,2})(?:[:.](\d{2}))?\b()${NOT_HOUR}`));
   for (const [re, h, name] of PARTS) if (re.test(t)) { part = name; hour = h; break; }
   let exact = false;
-  if (clockTime) {
-    let h = Number(clockTime[1]);
-    const m = clockTime[2] ? Number(clockTime[2]) : 0, ap = clockTime[3]?.replace(/\./g, '');
+  if (afterPart) {
+    let h = Number(afterPart[1]);
+    const m = afterPart[2] ? Number(afterPart[2]) : 0, ap = afterPart[3]?.replace(/\./g, '');
     if (h <= 23 && m <= 59) {
       if (ap === 'pm' && h < 12) h += 12;
       else if (ap === 'am' && h === 12) h = 0;

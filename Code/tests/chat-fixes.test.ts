@@ -72,7 +72,7 @@ test('two bookings: the complaint, the cancel and the status land on the one the
   const plumb = await book(c, 'pipe leak need plumber today in ambattur ot', 'Ravi Kumar');
   const elec = await book(c, 'fan not working need electrician today in ambattur ot', 'Senthil Murugan');
   await text(c, 'plumber did not come');
-  assert.match(await said(c), /Shall I record that Ravi Kumar \(Plumber\) did not come/);
+  assert.match(await said(c), /Shall we record that Ravi Kumar \(Plumber\) did not come/);
   await text(c, 'no');
   await text(c, 'he was very rude to me');
   const which = await last(c);
@@ -236,7 +236,7 @@ test('"stop messaging me" is kept: no follow-up is sent; it still answers', asyn
   const c = await person('Quiet Please');
   await book(c, 'need plumber in ambattur ot today', 'Ravi Kumar');
   await text(c, 'pls stop messaging me');
-  assert.match(await said(c), /will not message you on my own/);
+  assert.match(await said(c), /will not message you on our own/);
   const r = (await reqs(c)).at(-1), before = (await q('select 1 from messages where phone = $1', [c])).length;
   const { send } = await import('../src/messaging/outbox.js');
   assert.equal(await send(c, { kind: 'text', text: 'How was it?' }, { unasked: true }), 'quiet');

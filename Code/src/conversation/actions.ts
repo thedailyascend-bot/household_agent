@@ -105,7 +105,8 @@ registerAction({
     if (await openRequestOf(ctx.phone)) return null;
     const r = await lastRequest(ctx.phone);
     if (!r || !['unanswered', 'cancelled'].includes(r.status)) return null;
-    return { arg: String(r.id), question: ctx.t('act_repeat_q', reqVars(ctx, r)) };
+    // "try again" says it outright; anything less clear is asked
+    return { arg: String(r.id), ...(/^\W*((ok|yes|please|pls|just)\s+)*(try|ask|search|request|check|look|send)( it| them)? (again|once more)( now| please| pls)?\W*$|^\W*(again|retry|repeat|resend)\W*$/i.test(ctx.text) && ctx.inbound.kind === 'text' ? {} : { question: ctx.t('act_repeat_q', reqVars(ctx, r)) }) };
   },
   run: async (ctx, arg) => {
     const r = await lastRequest(ctx.phone);
@@ -146,7 +147,8 @@ for (const lang of ['ta', 'en'] as const) registerAction({
   name: lang === 'ta' ? 'language_tamil' : 'language_english',
   about: lang === 'ta' ? 'Reply in Tamil from now on.' : 'Reply in English from now on.',
   rule: (t) => (lang === 'ta' ? TAMIL : ENGLISH).test(t),
-  plan: async (ctx) => (ctx.lang === lang ? null : { arg: '' }),
+  // "only a Tamil speaking person" is about the worker, not about this chat
+  plan: async (ctx) => (ctx.lang === lang || /\b(person|worker|plumber|electrician|carpenter|painter|mechanic|technician|someone|guy|aal)\b/i.test(ctx.text) ? null : { arg: '' }),
   run: async (ctx) => { await runCommand(ctx, lang === 'ta' ? 'tamil' : 'english'); },
 });
 

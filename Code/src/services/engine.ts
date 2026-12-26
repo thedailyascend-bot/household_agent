@@ -92,9 +92,9 @@ const JOBS_SQL = `(select count(*)::int from requests x where x.assigned_member_
   and (m.new_since is null or x.assigned_at >= m.new_since) and x.outcome is distinct from 'no_show'
   and x.closed_reason is distinct from 'changed_person' and x.closed_reason is distinct from 'worker_cannot')`;
 
-/** Someone this customer turned down this week (dropForAnother): not asked again for them. $now is a parameter. */
+/** Someone this customer turned down this week (dropForAnother): not asked again for them (the others who were free then can be). $now is a parameter. */
 const CHANGED_PERSON = (now: string) => `exists (select 1 from alerts a join requests p on p.id = a.request_id where a.member_id = m.id
-  and a.response = 'available' and p.seeker_phone = q.seeker_phone and p.closed_reason in ('changed_person', 'worker_cannot') and p.updated_at > ${now}::timestamptz - interval '7 days')`;
+  and a.response = 'available' and p.seeker_phone = q.seeker_phone and p.closed_reason in ('changed_person', 'worker_cannot') and (p.assigned_alert_id is null or p.assigned_alert_id = a.id) and p.updated_at > ${now}::timestamptz - interval '7 days')`;
 
 interface Candidate { id: number; ref: string; phone: string; full_name: string; distance_m: number; jobs: number; last_alerted: Date | null; score: number; slot?: 'ranked' | 'new' }
 
@@ -319,7 +319,8 @@ export async function runRound(requestId: number, expectedRound: number): Promis
 }
 
 // ---- member replies ----
-export async function respond(alertId: number, phone: string, answer: 'available' | 'declined'): Promise<void> {
+/** saidWhen: they gave their time in the same message, so it is not asked. */
+export async function respond(alertId: number, phone: string, answer: 'available' | 'declined', saidWhen = false): Promise<void> {
   const db = await getDb();
   const now = clock.now();
   const out = await db.transaction(async (tx) => {
@@ -372,7 +373,7 @@ export async function respond(alertId: number, phone: string, answer: 'available
   }
   // when can they reach? The customer sees it next to the name, and it is the promise the visit is held to.
   const job = (await db.query<{ preferred_label: string | null; urgency: string }>('select preferred_label, urgency from requests where id = $1', [out.r.id])).rows[0];
-  const askEta = out.r.module === 'service' && !job?.preferred_label;
+  const askEta = out.r.module === 'service' && !job?.preferred_label && !saidWhen;
   const thanks = noPhoto ? '' : t(wl, tx.thanks);
   if (askEta) {
     const codes: Array<[string, TextKey]> = job?.urgency === 'now' ? [['h1', 'eta_h1'], ['h2', 'eta_h2'], ['h3', 'eta_h3']] : job?.urgency === 'today' ? [['h1', 'eta_h1'], ['h3', 'eta_h3'], ['eve', 'eta_eve']] : [['h1', 'eta_h1'], ['h3', 'eta_h3'], ['tmrw', 'eta_tmrw']];
@@ -509,7 +510,7 @@ export async function othersNear(requestId: number): Promise<boolean> {
     `select 1 from members m, requests q where q.id = $1 and ${referableSql('m')} and ${doesSql('m', 'q.category_id')}
        and m.role = case when q.module = 'shop' then 'shop' else 'worker' end
        and m.location is not null and m.phone <> q.seeker_phone and (m.off_until is null or m.off_until <= $2)
-       and not exists (select 1 from alerts a where a.request_id = q.id and a.member_id = m.id and a.response = 'available')
+       and not exists (select 1 from alerts a where a.request_id = q.id and a.member_id = m.id and a.response = 'available' and (q.status <> 'assigned' or a.id = q.assigned_alert_id))
        and not exists (select 1 from reports x where x.member_id = m.id and x.reporter_phone = q.seeker_phone and x.created_at > $2::timestamptz - interval '90 days')
        and not ${CHANGED_PERSON('$2')} and st_dwithin(m.location, q.location, $3) limit 1`,
     [requestId, clock.now(), MATCH_RADIUS_KM * 1000])).rows.length > 0;

@@ -8,7 +8,9 @@ import { registerChoice, registerSureText, type Ctx } from '../conversation/rout
 import { offer, PROBE, registerAction, requestById, requestLike } from '../conversation/actions.js';
 import { send } from '../messaging/outbox.js';
 import { raiseTeamAlert } from '../ops/teamAlerts.js';
-import { releaseJob, runRound } from '../services/engine.js';
+import { releaseJob, respond, runRound } from '../services/engine.js';
+import { lastOut } from '../conversation/typedTap.js';
+import { openMatches } from '../safety/matches.js';
 import { keywordUnderstander } from '../services/understand.js';
 import { readWhen } from '../services/when.js';
 import { named } from '../safety/matches.js';
@@ -47,6 +49,7 @@ registerAction({
   rule: (x) => CANT.test(x) && !REASON_ONLY.test(x),
   order: 5, // their own job first: "can't go" must not be read as a complaint about someone
   plan: async (ctx, value, picked) => {
+    if (AVAIL.test(ctx.text.trim())) return null;
     const jobs = await myJobs(ctx.phone);
     if (!jobs.length) return null;
     if (value === PROBE) return { arg: '' };
@@ -113,7 +116,7 @@ export function readEta(text: string, now = clock.now()): string | undefined {
   }
   return readWhen(text, now)?.label;
 }
-const ON_WAY = /^\W*(i am |i'?m |im )?(on (the|my) way|started|reached|arrived|coming now|leaving now|vandhutu iruk\w*|vandhuten|kilambit\w*|வந்துட்டு இருக்\S*|வந்துவிட்டேன்|கிளம்பி\S*)\W*(sir|madam)?\W*$/i;
+const ON_WAY = /^\W*(i am |i'?m |im |i have |i )?(on (the|my) way|started|reached|arrived|coming now|leaving now|vandhutu iruk\w*|vandhuten|kilambit\w*|வந்துட்டு இருக்\S*|வந்துவிட்டேன்|கிளம்பி\S*)\W*(sir|madam)?\W*$/i;
 
 async function tellEta(ctx: Ctx, j: MyJob, eta: string): Promise<void> {
   await (await getDb()).query('update alerts set eta = $2 where id = $1', [j.alert_id, eta.slice(0, 60)]);
@@ -132,14 +135,61 @@ registerChoice('eta:', async (ctx, id) => {
   if (eta) await tellEta(ctx, j, eta);
 });
 
+/** "yes available", "i am free", "ok will come" to a job alert that still waits: the same as tapping [Available], even
+ *  when we talked about something else in between. "not free", "busy": the same as [Not now]. */
+const AVAIL = /^(?:(?:yes|yeah|ya|ok|okay|sure|aama|sari|seri|sir|madam)[\s,.!]*)*(?:(?:i am|i'?m|im|am|i|naan|we are|we|it is|it's)\s+)?(?:available|free|ready|interested|have it|have (?:this|that|stock|them)|in stock|(?:can|will)\s+(?:come|do|go|take|attend|give)|coming|varen|varren|varuven|vandhuduven|mudiyum|panren|pannuven|irukku|தயார்|வர்றேன்|வருகிறேன்|முடியும்|இருக்கு)(?:\s+(?:now|today|it|this|the|job|work|sir|madam|and|do|for|tomorrow|pannidren|ok))*[\s.!]*$/iu;
+const BUSY = /^(?:(?:no|sorry|illa|sir|madam)[\s,.!]*)*(?:(?:i am|i'?m|im|am|i|naan|we are|we)\s+)?(?:not (?:available|free|possible|interested|today|now|in stock)|busy|on leave|out of station|(?:do not|don'?t|dont) have(?: it| this| stock)?|(?:can'?t|cannot|cant|will not|won'?t)(?: (?:come|do|go|take))?|mudiyadhu|mudiyathu|mudiyala|illai|stock illa\w*|முடியாது|இல்லை)(?:\s+(?:now|today|it|this|the|job|work|sir|madam))*[\s.!]*$/iu;
+const SAYS_YES = /^(yes|yeah|ya|ok|okay|s|aama|aam|sari|seri|ஆம்|ஆமா|சரி)[\s.!]*(sir|madam)?[\s.!]*$/i, SAYS_NO = /^(no|illa|illai|vendam|இல்லை|வேண்டாம்)[\s.!]*(sir|madam)?[\s.!]*$/i;
+async function waitingAlerts(phone: string): Promise<{ id: number; cat_en: string; cat_ta: string; area: string | null }[]> {
+  return (await (await getDb()).query<any>(`select a.id, c.name_en as cat_en, c.name_ta as cat_ta, q.location_name as area from alerts a join members m on m.id = a.member_id
+    join requests q on q.id = a.request_id join categories c on c.id = q.category_id
+    where m.phone = $1 and a.response is null and a.delivery = 'sent' and q.status in ('searching', 'offered') order by a.id desc limit 3`, [phone])).rows.map((x) => ({ ...x, id: Number(x.id) }));
+}
+const saysAvailable = async (ctx: Ctx): Promise<boolean> => {
+  const text = ctx.text.trim();
+  if (/[?？]/.test(text) || text.split(/\s+/).length > 10) return false;
+  // a bare yes or no counts only when that is what we just asked them
+  const bare = SAYS_YES.test(text) || SAYS_NO.test(text);
+  const eta = bare || CANT.test(text) ? undefined : onlyTime(text) ? readEta(text) : undefined;
+  const yes = AVAIL.test(text) || SAYS_YES.test(text) || !!eta, no = BUSY.test(text) || SAYS_NO.test(text);
+  if (!yes && !no) return false;
+  const alerts = await waitingAlerts(ctx.phone);
+  if (!alerts.length && AVAIL.test(text)) { // said once more: already noted, and never read as "cannot come"
+    const j = (await myJobs(ctx.phone))[0];
+    if (!j) return false;
+    await ctx.reply({ kind: 'text', text: ctx.t(j.status === 'assigned' ? 'av_already_chosen' : 'av_already', label(ctx, j)) });
+    return true;
+  }
+  if (!alerts.length || (eta && !AVAIL.test(text) && (await myJobs(ctx.phone)).length)) return false; // a time alone is for the job they have already
+  if (bare && !/\bYES\b|\bavailable\b|take (it|this)|ஆம்|தயார/i.test(String((await lastOut(ctx.phone))?.text ?? ''))) return false;
+  if (alerts.length > 1) {
+    await ctx.reply({ kind: 'buttons', text: ctx.t(yes ? 'av_which' : 'av_which_no'), buttons: alerts.map((a) => ({
+      id: `job:${yes ? 'avail' : 'no'}:${a.id}`, title: [...`${ctx.lang === 'ta' ? a.cat_ta : a.cat_en} ${a.area ?? ''}`.trim()].slice(0, 20).join('') })) });
+    return true;
+  }
+  await respond(alerts[0]!.id, ctx.phone, yes ? 'available' : 'declined', !!eta);
+  const j = eta ? (await myJobs(ctx.phone)).find((x) => x.alert_id === alerts[0]!.id) : undefined;
+  if (j && eta) await tellEta(ctx, j, eta);
+  return true;
+};
+registerSureText(saysAvailable, 4);
+
+const DONE = /^(?:(?:the|my|all|ok|okay)\s+)*(?:work|job|velai)\s+(?:is\s+|has been\s+)?(?:finished|done|completed?|over|mudinj\w*|mudichi\w*)(?:\s+(?:sir|madam|now|here|there))*[\s.!]*$|^வேலை\s*முடி\S*[\s.!]*$/i;
+registerSureText(async (ctx) => {
+  if (!DONE.test(ctx.text.trim()) || !(await myJobs(ctx.phone)).some((j) => j.status === 'assigned') || (await openMatches(ctx.phone)).length) return false;
+  await ctx.reply(ctx.t('wd_thanks'));
+  return true;
+}, 9);
+
+const DAY_WORDS = /\b(tomorrow|tmrw|morning|afternoon|evening|night|naalaiku?|kaalai|maalai|(sun|mon|tues|wednes|thurs|fri|satur)day|\d{1,2}([:.]\d\d)?\s*(am|pm|mani|o'?clock)?)\b/gi;
+/** Nothing but a time in the words; "plumber tomorrow 10am" from a worker is a need of their own. */
+const onlyTime = (text: string): boolean => text.replace(SPAN, ' ').replace(FILLER, ' ').replace(DAY_WORDS, ' ').replace(/[^\p{L}]+/gu, ' ').trim().split(' ').filter(Boolean).length <= 1;
 const saysWhen = async (ctx: Ctx): Promise<boolean> => {
   const text = ctx.text.trim();
   if (/[?？]/.test(text) || text.split(/\s+/).length > 9 || CANT.test(text)) return false;
   const way = ON_WAY.test(text), eta = way ? undefined : readEta(text);
   if (!way && !eta) return false;
-  // "plumber tomorrow 10am" from a worker is a need of their own
-  const rest = text.replace(SPAN, ' ').replace(FILLER, ' ').replace(/\b(tomorrow|tmrw|morning|afternoon|evening|night|naalaiku?|kaalai|maalai|(sun|mon|tues|wednes|thurs|fri|satur)day|\d{1,2}([:.]\d\d)?\s*(am|pm|mani|o'?clock)?)\b/gi, ' ').replace(/[^\p{L}]+/gu, ' ').trim();
-  if (!way && rest.split(' ').filter(Boolean).length > 1) return false;
+  if (!way && !onlyTime(text)) return false;
   const jobs = await myJobs(ctx.phone);
   if (!jobs.length || (await keywordUnderstander.understand(text))) return false;
   // the job talked about last: the one they were just asked about, or just chosen for
@@ -149,7 +199,7 @@ const saysWhen = async (ctx: Ctx): Promise<boolean> => {
 };
 registerSureText(saysWhen, 10);
 /** Said while writing to our team (members/support.ts): a job they took still comes first. */
-export const jobWords = async (ctx: Ctx): Promise<boolean> => (await saysCannot(ctx)) || (await saysWhen(ctx));
+export const jobWords = async (ctx: Ctx): Promise<boolean> => (await saysAvailable(ctx)) || (await saysCannot(ctx)) || (await saysWhen(ctx));
 registerAction({
   name: 'worker_on_way', about: 'Members: they are on the way to a job, or have reached it.', needs: 'text', hidden: true,
   plan: async (ctx, _value, picked) => {
@@ -162,6 +212,6 @@ registerAction({
     const j = (await myJobs(ctx.phone)).find((x) => String(x.request_id) === arg && x.status === 'assigned');
     if (!j) return ctx.reply(ctx.t('job_closed'));
     await send(j.seeker, { kind: 'text', text: t(j.lang, /reached|arrived|vandhuten|வந்துவிட்டேன்/i.test(value) ? 'way_here' : 'way_coming', { name: j.me }) }, { aboutRef: j.my_ref });
-    await ctx.reply(ctx.t('way_told'));
+    await ctx.reply({ kind: 'text', text: ctx.t('way_told') });
   },
 });

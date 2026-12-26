@@ -28,6 +28,7 @@ import './safety/followup.js';
 import './safety/emergency.js';
 import './safety/medicine.js';
 import './safety/complain.js';
+import './safety/passOn.js';
 import './safety/changePerson.js';
 import './safety/status.js';
 import './conversation/clarify.js';

@@ -12,6 +12,8 @@ const NOT_US = /\b(he|him|his|she|her|they|worker|plumber|electrician|carpenter|
 const BARE = new Set(['stop', 'unsubscribe', 'stop all', 'opt out', 'நிறுத்து']);
 
 registerCommand((text) => BARE.has(norm(text)) || (STOP.test(text) && !NOT_US.test(text) && text.split(/\s+/).length <= 10), async (ctx) => {
+  // "stop" while filling in the joining form stops the form, not our messages
+  if (ctx.state.flow === 'register' && norm(ctx.text) === 'stop') { await ctx.clearState(); return ctx.reply(ctx.t('reg_paused')); }
   const db = await getDb();
   const now = clock.now();
   const searching = await openRequestOf(ctx.phone);

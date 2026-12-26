@@ -14,7 +14,7 @@ import { openMatches, pointsAt, whichMatch, whichOptions, type Match } from './m
 
 const WHO = String.raw`(him|her|them|he|she|(this|that) (one|guy|man|lady|person|worker|plumber|electrician|carpenter|painter|mechanic|technician|shop))`;
 const NOT_WANTED = new RegExp(String.raw`\b(do ?n[o']?t|don'?t|dont|didn'?t|did not|no longer|not) (want|need|like|prefer|interested in|happy with|ok with|okay with)\b.*\b${WHO}\b|\bnot ${WHO}\b|\b(change|replace|reject|remove|cancel|avoid) ${WHO}\b`);
-const ANOTHER = /\b(someone|somebody|anyone|anybody|some one) else\b|\b(another|other|different|change( the)?|replace( the)?) (one|guy|man|person|worker|plumber|electrician|carpenter|painter|mechanic|technician|shop)\b|\b(vera|vere|veru) (aal|aalu|oruthar|oruthan|plumber|electrician|carpenter|painter|mechanic|kadai)\b|\b(avar|ivar|avan|ivan|avaru|ivaru)\b.*\b(vendam|vendaam|venam|venaam)\b|வேறு (ஆள்|ஒருவர்|பிளம்பர்|எலக்ட்ரீஷியன்|கடை)|வேற ஆள்|(அவர்|இவர்|அவன்|இவன்).*வேண்டாம்/;
+export const ANOTHER = /\b(someone|somebody|anyone|anybody|some one) else\b|\b(another|other|different|change( the)?|replace( the)?) (one|guy|man|person|worker|plumber|electrician|carpenter|painter|mechanic|technician|shop)\b|\b(vera|vere|veru) (aal|aalu|oruthar|oruthan|plumber|electrician|carpenter|painter|mechanic|kadai)\b|\b(avar|ivar|avan|ivan|avaru|ivaru)\b.*\b(vendam|vendaam|venam|venaam)\b|வேறு (ஆள்|ஒருவர்|பிளம்பர்|எலக்ட்ரீஷியன்|கடை)|வேற ஆள்|(அவர்|இவர்|அவன்|இவன்).*வேண்டாம்/;
 
 /** Who it is about: the person waiting to be chosen, or a booking; several when their words do not say which. */
 async function about(ctx: Ctx, picked?: string): Promise<{ one?: Named; many?: Match[] }> {

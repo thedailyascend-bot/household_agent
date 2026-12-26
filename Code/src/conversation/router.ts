@@ -367,6 +367,12 @@ async function decideFree(ctx: Ctx, held?: Outbound): Promise<boolean> {
   return true;
 }
 
+/** The menu comes with an answer only when nothing is going on: not under a question, a request or a booking. */
+async function underAnswer(ctx: Ctx, reply: string): Promise<Outbound> {
+  const busy = /[?？]\s*$/.test(reply) || (await (await getDb()).query("select 1 from requests where seeker_phone = $1 and (status in ('searching', 'offered') or (status = 'assigned' and outcome is null and assigned_at > $2)) limit 1", [ctx.phone, new Date(clock.now().getTime() - 86400_000)])).rows.length > 0;
+  return busy ? { kind: 'text', text: reply } : menuMessage(ctx.lang, undefined, reply);
+}
+
 /** Runs a button as if it was tapped. */
 async function tapped(ctx: Ctx, id: string): Promise<boolean> {
   const c = choices.find((x) => id.startsWith(x.prefix));
@@ -423,7 +429,7 @@ async function handleTurn(inbound: Inbound): Promise<void> {
     const raw = inbound.kind === 'text' ? flows.get(ctx.state.flow ?? '') : undefined;
     const tap = inbound.kind === 'text' ? await typedTap(ctx) : null;
     // writing to the team: only an answer to a job alert is taken as a tap ("available"), the rest goes to the team
-    if (raw?.raw && !(tap && /^(job|eta):/.test(tap.id))) return await raw.handle(ctx);
+    if (raw?.raw && !(tap && (/^(job|eta):/.test(tap.id) || (/^act:(yes:leave_support:|no$)/.test(tap.id) && !!(await openQuestion(ctx.phone))?.yes?.id.startsWith('act:yes:leave_support:'))))) return await raw.handle(ctx);
     if (tap) return await route({ phone: inbound.phone, channel: 'sim', kind: 'choice', id: tap.id, title: tap.title });
     if (choice) return await choice.run(ctx, (inbound as { id: string }).id);
     if (inbound.kind === 'choice') {
@@ -470,7 +476,7 @@ async function handleTurn(inbound: Inbound): Promise<void> {
       if (out && 'action' in out && actionHub && (await actionHub.offer(ctx, out.action, out.value))) return;
       if (out && 'reply' in out) {
         if (ctx.state.flow) await ctx.reply(out.reply);
-        else { await ctx.clearState(); await ctx.reply(menuMessage(ctx.lang, undefined, out.reply)); }
+        else { await ctx.clearState(); await ctx.reply(await underAnswer(ctx, out.reply)); }
         return;
       }
     }
@@ -492,7 +498,7 @@ async function handleTurn(inbound: Inbound): Promise<void> {
       const out = await aiGuide({ text: ctx.text, lang: ctx.lang, who: contact.ref, flow: null, step: null, purpose: 'answer',
         lastBot: await lastBotText(ctx.phone), actions: await actionHub?.menu(ctx), anyText: true, situation: await situationOf(ctx.phone) });
       if (out && 'action' in out && actionHub && (await actionHub.offer(ctx, out.action, out.value))) return;
-      if (out && 'reply' in out) { await ctx.clearState(); return await ctx.reply(menuMessage(ctx.lang, undefined, out.reply)); }
+      if (out && 'reply' in out) { await ctx.clearState(); return await ctx.reply(await underAnswer(ctx, out.reply)); }
     }
     if (seen.rows.length && inbound.kind === 'text' && clarifier) return await clarifier(ctx);
     await ctx.showMenu();

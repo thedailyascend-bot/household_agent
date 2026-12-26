@@ -117,6 +117,8 @@ function fixTrades(text: string): string {
 
 /** Clear winner among categories, or undefined (nothing, or a tie). */
 function best(text: string, table: Record<string, string[]>): string | undefined {
+  // "AC water leaking", "AC switch": the machine they name decides, not the leak
+  if (table === SERVICE_WORDS && /\b(ac|a\/c|air ?con\w*|fridge|refrigerator)\b(?! (point|socket|plug|box))|ஏசி|ஃப்ரிட்ஜ்/i.test(text) && !tradesIn(text).some((x) => x !== 'ac')) return 'ac';
   const s = Object.entries(table).map(([slug, w]) => ({ slug, n: hits(text, w) })).sort((a, b) => b.n - a.n);
   return s[0].n && s[0].n !== s[1].n ? s[0].slug : undefined;
 }
@@ -209,7 +211,7 @@ export function notOffered(text: string): string | undefined {
 
 /** Two clear needs of different kinds in one message ("tap leaking need plumber, and also 2 led bulbs"), or undefined.
  *  "bulb fused, need electrician" is one: an item counts by itself only when they ask to get it. */
-export async function splitNeeds(text: string): Promise<[{ u: Understanding; part: string }, { u: Understanding; part: string }] | undefined> {
+export async function splitNeeds(text: string): Promise<{ u: Understanding; part: string }[] | undefined> {
   if (/\b(tell me|what (does|is|the)|can i (read|see))\b/i.test(text) || JOBS_OR_HOUSE.test(text) || /\b(not(?! (work|cool|heat|clos|open|start|flush|drain|runn|com|turn|glow|on\b))|don'?t|dont|cancel|instead|or)\b|வேண்டாம்|அல்லது/i.test(text)) return undefined;
   const place = findPlace(text);
   const parts = text.split(/\s*[;\n]\s*|\s*,\s*(?:and |also )*|\s+(?:and also|and then|also|and|then|plus)\s+|\s*[&+]\s*|\s+(?:apparam|appuram|piragu|kooda)\s+|\s+(?:மற்றும்|அப்புறம்|பிறகு)\s+/i).map((p) => p.trim()).filter((p) => p.length > 2);
@@ -222,9 +224,9 @@ export async function splitNeeds(text: string): Promise<[{ u: Understanding; par
     if (same) same.part += `, ${part}`;
     else found.push({ u, part });
   }
-  if (found.length !== 2) return undefined;
+  if (found.length < 2 || found.length > 3) return undefined;
   for (const f of found) f.u = { ...f.u, place: f.u.place ?? place };
-  return [found[0]!, found[1]!];
+  return found;
 }
 
 /** One of our five trades named as a word ("plumber", "electrician work"), or undefined. */

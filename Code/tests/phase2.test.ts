@@ -69,7 +69,7 @@ async function registerWorker(phone: string, name: string, idType = 'aadhaar_mas
   await photo(phone);
   assert.match((await lastOut(phone)).body.text, /Last step: send a clear photo of yourself/); // shown to customers
   await text(phone, 'later');
-  assert.match((await lastOut(phone)).body.text, /Please send a photo/); // it is needed
+  assert.match((await lastOut(phone)).body.text, /no hurry[\s\S]*Send it here/); // it is needed, and nothing is lost
   await photo(phone);
   assert.match((await lastOut(phone)).body.text, /Photo for customers: received[\s\S]*Submit for checking/);
   await tap(phone, 'reg:submit');

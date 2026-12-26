@@ -24,6 +24,8 @@ export function saysTheSame(better: string, ours: string, known: string): boolea
   if (better.length < 3 || better.length > Math.max(260, ours.length * 1.3)) return false;
   if (URGENT.test(better) || FIXED.test(better)) return false;
   if (ours.includes('?') !== better.includes('?')) return false;
+  if ((better.match(/\b(until|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|tue|wed|thu|fri|sat|sun) \d)/gi) ?? []).some((w) => !ours.toLowerCase().includes(w.toLowerCase()))) return false; // a day we did not say
+  if (/\btold\b/i.test(ours) && !/\btold\b|\b(have|has) (let|informed)\b/i.test(better)) return false; // what was done stays said as done
   if (words(ours).some((w) => !better.includes(w)) || (better.match(/\d+/g) ?? []).some((n) => !all.includes(n))) return false;
   if (/\blike\b|for example|உதாரணம்/i.test(ours) && !/\blike\b|for example|உதாரணம்|போல/i.test(better)) return false; // the example helps them write
   const places = PLACES.map((p) => p.name.toLowerCase());

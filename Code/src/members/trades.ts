@@ -141,7 +141,7 @@ registerAction({
 registerSureText(async (ctx) => ASKS(ctx.text) && (await isWorker(ctx.phone)) && offer(ctx, 'add_work', ctx.text), 11);
 
 // "how to get more jobs?" from a worker who is in already: not a job seeker's question
-const MORE_JOBS = /\b(more|enough|any|no)\b.{0,12}\b(jobs|orders|customers)\b.{0,20}$|\b(jobs?|velai|orders?)\b.{0,15}\b(varala|varavillai|not coming)\b/i;
+const MORE_JOBS = /\b(more|enough|any|no)\b.{0,12}\b(jobs|orders|customers)\b.{0,20}$|\b(jobs?|velai|orders?)\b.{0,15}\b(varala|varavillai|not coming)\b|\bno (work|jobs?|orders?|calls?|customers?)\b.{0,12}\b(coming|came|for me|yet|now|getting)\b|\bany (work|jobs?|orders?)( for me| now| today| available)*\W*$/i;
 registerSureText(async (ctx) => {
   if (!MORE_JOBS.test(ctx.text) || NEEDS.test(ctx.text) || (await getMemberFor(ctx.phone, 'worker'))?.status !== 'verified') return false;
   await ctx.reply({ kind: 'buttons', text: ctx.t('trd_more_jobs'), buttons: [{ id: 'prof:show', title: ctx.t('menu_profile') }, { id: `prof:work:${(await getMemberFor(ctx.phone, 'worker'))!.id}`, title: ctx.t('trd_row') }, menu(ctx)] });

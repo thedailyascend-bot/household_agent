@@ -85,7 +85,7 @@ test('"can you request again" is asked as Yes / No, with no AI call, and Yes ask
   await text(p, 'can you request again');
   assert.equal(sent.length, n, 'no AI call');
   const msg = await lastOut(p);
-  assert.match(msg.text, /Shall I ask again near Korattur for Carpenter: "door hinge broken, need carpenter"\?/);
+  assert.match(msg.text, /Shall we ask again near Korattur for Carpenter: "door hinge broken, need carpenter"\?/);
   assert.deepEqual(buttonIds(msg), [`act:yes:repeat_request:${r.id}`, 'act:no']);
   await tap(p, 'act:no');
   assert.equal((await requests(p)).length, 1);
@@ -112,7 +112,7 @@ test('other wordings: the one guide call names an action from what can be done n
   await text(p, 'could you have another go at it?');
   assert.equal(sent.length, n + 1, 'exactly one AI call');
   const user = sent.at(-1).messages[0].content as string;
-  assert.match(user, /Can do now:\n(- .*\n)*- repeat_request: Shall I ask again near Korattur/);
+  assert.match(user, /Can do now:\n(- .*\n)*- repeat_request: Shall we ask again near Korattur/);
   assert.doesNotMatch(user, /cancel_request/, 'nothing open to cancel, so not offered');
   assert.deepEqual(buttonIds(await lastOut(p)), [`act:yes:repeat_request:${r.id}`, 'act:no']);
   assert.equal((await requests(p)).length, 1, 'nothing done before the Yes');

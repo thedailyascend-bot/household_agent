@@ -354,7 +354,7 @@ const at = async (p: string) => (await q<any>('select flow, step from conversati
 test('"Find an item" with a vague wish: the AI suggests, the step stays, and the next words are the item; AI off: the shop type', async () => {
   const p = await openItem('Decorator');
   asked.length = 0;
-  await say(p, 'i want this for my house decarations, suggest something', { kind: 'reply', reply: 'LED string lights, wall paint or wall hooks. Which one shall I look for?' });
+  await say(p, 'i want this for my house decarations, suggest something', { kind: 'reply', reply: 'LED string lights, wall paint or wall hooks. Which one shall we look for?' });
   let m = await lastOut(p);
   assert.match(m.text, /LED string lights/);
   assert.equal(m.kind, 'text', 'no shop list under the ideas');
@@ -387,7 +387,7 @@ test('asking whether a price is ok never puts a complaint on a person; a clear c
   await say(c, 'he asked 800 for a tap is it ok', { kind: 'action', action: 'complain', value: 'asked 800 for a tap' }); // even if the AI misreads it
   assert.equal(await reports(c), 0);
   const m = await lastOut(c);
-  assert.match(m.text, /Do you want me to record a complaint/);
+  assert.match(m.text, /Do you want us to record a complaint/);
   await tap(c, m.buttons[0].id);
   assert.equal(await reports(c), 1, 'only after they say yes');
   const d = await match('Clear Complainer');
@@ -508,7 +508,7 @@ test('before the notice nobody is pushed to agree, whatever the AI wrote', async
   for (const [from, to] of [
     ['Sure, a plumber in Padi. Once you agree to the privacy notice below, I can start the search.', 'Sure, a plumber in Padi.'],
     ['I can start looking for a plumber in Padi once you agree.', 'I can start looking for a plumber in Padi.'],
-    ['I can find a carpenter, as soon as you accept the notice. The price is agreed directly with the worker.', 'I can find a carpenter. The price is agreed directly with the worker.'],
+    ['We can find a carpenter, as soon as you accept the notice. The price is agreed directly with the worker.', 'We can find a carpenter. The price is agreed directly with the worker.'],
     ['Tap leak, sari. Privacy notice-ku agree pannunga, naan start pannaren.', 'Tap leak, sari.'],
     ['A fan not working, I can help. Please type it once more in one line with your area.', 'A fan not working, I can help.'],
     ['Yes, it is free for customers.', 'Yes, it is free for customers.'],

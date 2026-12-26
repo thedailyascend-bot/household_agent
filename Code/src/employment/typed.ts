@@ -9,10 +9,12 @@ import { employerOf, seekerOf } from './hire.js';
 import { readRoles } from './roles.js';
 
 const HIRE = /\b(hire|hiring|recruit\w*)\b|\b(need|want|require|looking for|venum|vendum)\b.{0,40}\b(staffs?|employees?|candidates?|(for|in) (my|our) (company|factory|office|business|unit|godown|warehouse|showroom))\b|\b(my|our) (company|factory|office|business|unit|godown|warehouse|showroom)\b.{0,30}\b(need|want|require|venum|vendum)\b/i;
-const JOB = /\b(need|want|looking for|look for|searching( for)?|search|find|get|give|any|is there|enaku|enakku|venum|vendum|available|vacancy|apply)\b.{0,40}\b(jobs?|vacancy|vacancies|employment)\b|\b(jobs?|vacancy) (venum|vendum|irukk?a|available|needed|wanted|kidaikkuma)\b|\b(enaku|enakku)\b.{0,20}\bvelai\b|\bvelai (thedu\w*|kidaikk?um\w*|irukk?a)\b|\blooking for (some |any )?work\b|வேலை (தேடு|வேண்டும்|வேணும்|கிடைக்கு)/i;
+const JOB = /\b(need|want|looking for|look for|searching( for)?|search|find|get|give|any|is there|enaku|enakku|venum|vendum|available|vacancy|apply)\b.{0,40}\b(jobs?|vacancy|vacancies|employment)\b|\b(jobs?|vacancy) (venum|vendum|irukk?a|available|needed|wanted|kidaikkuma)\b|\b(enaku|enakku)\b.{0,20}\bvelai\b|\bvelai (thedu\w*|kidaikk?um\w*|irukk?a)\b|\blooking for (some |any )?work\b|வேலை (தேடு|வேண்டும்|வேணும்|கிடைக்கு)|வேலைக்கு\s*(சேர|வர)/i;
 /** The job is work at their home, or a job already going on. */
 const HOME_JOB = /\b(done|finish\w*|repair|fix\w*|complete\w*|this job|the job|that job|my job|job profile|at (my )?(home|house)|in my (home|house)|aal|person to|someone to|cancel\w*|police|gold|loan)\b/i;
 const JOINING = /\b(join|register|sign ?up|become a|work with you|work for you|get (more )?(work|customers|orders))\b/i;
+/** "i am a plumber, i want work from you": their trade and that they want work; not "i need work done". */
+const I_WORK = /\b(?:i am|i'?m|iam|naan)\s+(?:a |an |the |oru |good |experienced )*(?:\w+ )?(?:pl[uo]mm?b\w*|electric\w*|ac mechanic|ac technician|carpenter|painter)\b.*\b(?:want|need|give me|looking for|searching for|get|any|send me|venum|vendum)\s+(?:(?:some|more|any|daily|regular)\s+)*(?:work|jobs?|orders?|velai|customers?)\b(?!\s+(?:done|on |at my|in my|to be))/i;
 const I_AM = /\b(i am|i'?m|iam|naan|myself)\b/i;
 
 /** Their age, when they say it ("i am 14 years old", "age 15"). */
@@ -23,7 +25,7 @@ export function saidAge(text: string): number | undefined {
 }
 
 /** Joins as a worker with the trade they named already filled in. */
-async function joinAs(ctx: Ctx, slug: string): Promise<void> {
+export async function joinAs(ctx: Ctx, slug: string): Promise<void> {
   await chooseRole(ctx, 'worker');
   const m = await getMemberFor(ctx.phone, 'worker');
   const c = (await categories('service')).find((x) => x.slug === slug);
@@ -31,10 +33,15 @@ async function joinAs(ctx: Ctx, slug: string): Promise<void> {
 }
 
 // work for a child: refused, whatever else the message says
+export const childWork = (t: string): boolean => {
+  const age = Number(/\b(\d{1,2})[ -]*(?:years?|yrs?|yr|vayasu)\b/i.exec(t)?.[1] ?? 99);
+  const kid = Number(/\b(?:son|daughter|boy|girl|brother|sister|nephew|niece|paiyan|ponnu)\b.{0,12}?\b(\d{1,2})\b/i.exec(t)?.[1] ?? 99);
+  const child = /\bchild (labou?r|worker)s?\b/i.test(t) || (kid >= 5 && kid < 18) || (age < 18 && /\b(boys?|girls?|child|children|kids?|paiyan|ponnu)\b/i.test(t));
+  if (!child || !/\b(needs?|wants?|hire|venum|vendum|looking|find|send|get)\b/i.test(t) || !/\b(work|job|helper|salary|staff|shop|cleaning|labou?r|servant|maid)\b/i.test(t) || /\b(tuition|tutor|teacher|school|class|book|doctor)\b/i.test(t)) return false;
+  return true;
+};
 registerSureText(async (ctx) => {
-  const t = ctx.text, age = Number(/\b(\d{1,2})[ -]*(?:years?|yrs?|yr|vayasu)\b/i.exec(t)?.[1] ?? 99);
-  const child = /\bchild (labou?r|worker)s?\b/i.test(t) || (age < 18 && /\b(boys?|girls?|child|children|kids?|paiyan|ponnu)\b/i.test(t));
-  if (!child || !/\b(need|want|hire|venum|vendum|looking|find|send|get)\b/i.test(t) || !/\b(work|job|helper|salary|staff|shop|cleaning|labou?r|servant|maid)\b/i.test(t) || /\b(tuition|tutor|teacher|school|class|book|doctor)\b/i.test(t)) return false;
+  if (!childWork(ctx.text)) return false;
   if (ctx.state.flow) await ctx.clearState();
   await ctx.reply(ctx.t('no_child_work'));
   return true;
@@ -45,7 +52,7 @@ registerSureText(async (ctx) => {
   if (text.split(/\s+/).length > 30) return false;
   const hire = HIRE.test(text), job = !hire && JOB.test(text) && !HOME_JOB.test(text);
   const trade = tradeIn(text);
-  const joins = !hire && !!trade && I_AM.test(text) && (JOINING.test(text) || job);
+  const joins = !hire && !!trade && ((I_AM.test(text) && (JOINING.test(text) || job)) || I_WORK.test(text));
   if (!hire && !job && !joins) {
     // "I want to join", "I have a hardware shop, how to add it"
     if (/\b(i|we)\b.{0,12}\b(have|own|run)\b.{0,25}\b(shop|store|medicals?)\b.{0,40}\b(add|join|register|list|include)\b/i.test(text)) { await chooseRole(ctx, 'shop'); return true; }

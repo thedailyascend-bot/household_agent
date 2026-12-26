@@ -129,7 +129,7 @@ test('a company joins with 2 certificates (PDF or photo), kept private; approval
   await tap(company, 'reg:cd:gstin');
   assert.match(bodyText(await lastOut(company)), /Send the GST registration certificate \(GSTIN\) as a PDF or a clear photo/);
   await text(company, 'will send later');
-  assert.match(bodyText(await lastOut(company)), /Please send the GST registration certificate/);
+  assert.match(bodyText(await lastOut(company)), /no hurry[\s\S]*Send it here/);
   await say(company, { kind: 'document', dataUrl: PDF, filename: 'gst.pdf' });
   const one = await lastOut(company);
   assert.match(one.body.text, /^Got it: GST \(GSTIN\) \(1 sent\)\. Send 1 more certificate/);

@@ -11,6 +11,7 @@ import { setLang } from '../messaging/contacts.js';
 import { deleteContactData } from './delete.js';
 import { CONSENT_VERSION, STILL_AGREED } from './policy.js';
 import { t, type Lang } from '../i18n.js';
+import { NO, registerTypedTap } from '../conversation/typedTap.js';
 import { areaNames } from '../conversation/areas.js';
 import { outsideArea } from '../services/outside.js';
 import { findPlace } from '../services/places.js';
@@ -84,10 +85,12 @@ async function hasNeed(text: string): Promise<boolean> {
     && !!findPlace(text) && !!(await keywordUnderstander.understand(text));
 }
 
+/** The address of the privacy policy in their language, or '' when there is none yet. */
+export const privacyLink = (ctx: Ctx, lang: Lang = ctx.lang): string => (lang === 'ta' ? config.privacyUrlTa || config.privacyUrl : config.privacyUrl) ||
+  (ctx.inbound.channel === 'sim' && siteBase() ? `${siteBase()}/privacy${lang === 'ta' ? '/ta' : ''}` : '');
 /** The full notice was just shown: only one line and the two buttons, never the whole notice again. */
 async function sendShort(ctx: Ctx, lang: Lang): Promise<void> {
-  const own = ctx.inbound.channel === 'sim' && siteBase() ? `${siteBase()}/privacy${lang === 'ta' ? '/ta' : ''}` : '';
-  const link = (lang === 'ta' ? config.privacyUrlTa || config.privacyUrl : config.privacyUrl) || own;
+  const link = privacyLink(ctx, lang);
   await ctx.reply({ kind: 'buttons', text: t(lang, link ? 'agree_short_link' : 'agree_short', { link }), buttons: agreeButtons(lang) });
 }
 
@@ -251,6 +254,7 @@ async function askDelete(ctx: Ctx): Promise<void> {
 }
 registerCommand((text) => DELETE_WORDS.includes(norm(text)), askDelete, { beforeConsent: true });
 
+registerTypedTap(async (ctx) => (ctx.state.flow === 'delete' && NO.test(ctx.text.trim()) ? { id: 'delete:no', title: ctx.text } : null));
 registerChoice('delete:', async (ctx, id) => {
   // "Yes, delete" counts only right after the question (10 minutes), never from an old message.
   const asked = ctx.state.flow === 'delete' ? Number(ctx.state.data.askedAt) : 0;

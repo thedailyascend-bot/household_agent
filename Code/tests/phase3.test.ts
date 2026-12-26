@@ -232,7 +232,7 @@ test('one open request at a time', async () => {
   const p = await customer('Twice');
   await text(p, 'pipe leak today in Ambattur OT');
   await text(p, 'fan not working today in Ambattur OT');
-  assert.match(bodyText(await lastOut(p)), /still asking for a Plumber.*look for this instead: Electrician/);
+  assert.match(bodyText(await lastOut(p)), /still asking for: Plumber.*look for this instead: Electrician/);
   assert.equal((await q("select 1 from requests where seeker_phone = $1 and status in ('searching', 'offered')", [p])).length, 1);
   await text(p, 'CANCEL');
 });
