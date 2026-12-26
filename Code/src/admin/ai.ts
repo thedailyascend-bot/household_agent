@@ -1,5 +1,5 @@
 // Dashboard: AI usage and limits (Settings page). What the AI cost today and this month, every recent call,
-// the limits (switch, cost per call, daily, monthly, per person), and a box to try the chat guide.
+// the limits (cost per call, daily, monthly, per person), and a box to try the chat guide.
 import express, { type Router } from 'express';
 import { getDb } from '../db/index.js';
 import { aiGuide, aiOn } from '../services/ai.js';

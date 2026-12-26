@@ -134,11 +134,19 @@ test('limits: per person, cost per call, daily; a skipped call costs nothing and
   row = (await q<any>('select * from ai_calls order by id desc limit 1'))[0];
   assert.match(row.note, /Daily limit/);
 
-  await setLimits({ enabled: false });
-  const rows = (await q<any>('select count(*)::int as n from ai_calls'))[0].n;
-  await text(p2, 'is it free?');
-  assert.equal(sent.length, n);
-  assert.equal((await q<any>('select count(*)::int as n from ai_calls'))[0].n, rows, 'switched off: nothing recorded');
+  await setLimits({});
+});
+
+test('no off switch: an "off" sent or saved earlier does nothing, and 25 messages from one person are all read', async () => {
+  assert.equal((await setLimits({ enabled: false } as any)).status, 200);
+  assert.equal('enabled' in (await get('/admin/api/ai/usage')).limits, false);
+  // as saved by the old page: switched off, 20 calls a person, their own money limits
+  await q("update settings set value = $1 where key = 'ai_limits'", [JSON.stringify({ enabled: false, perCallUsd: 0.0005, dailyUsd: 0.4, monthlyUsd: 4, perPersonDaily: 20 })]);
+  assert.deepEqual((await get('/admin/api/ai/usage')).limits, { perCallUsd: 0.0005, dailyUsd: 0.4, monthlyUsd: 4, perPersonDaily: 200 });
+  const { planCall } = await import('../src/services/aiUsage.js');
+  await q(`insert into ai_calls (at, purpose, model, contact_ref, cost_usd, status) select now(), 'decide', 'claude-haiku-5-5', 'c_talks_a_lot', 0, 'ok' from generate_series(1, 25)`);
+  for (const what of ['read', 'decide']) assert.equal((await planCall('c_talks_a_lot', 2000, 100, 50, what)).ok, true, what);
+  assert.equal((await setLimits({ perPersonDaily: 0 })).status, 400, '0 would switch it off');
   await setLimits({});
 });
 

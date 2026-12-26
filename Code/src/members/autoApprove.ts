@@ -23,7 +23,6 @@ import { send } from '../messaging/outbox.js';
 import { MIN_AGE } from '../privacy/policy.js';
 import { blockedUntil } from '../safety/reports.js';
 import { aiLook, aiOn, type Picture } from '../services/ai.js';
-import { getLimits } from '../services/aiUsage.js';
 import { areaOf } from '../services/places.js';
 import { approveMember } from './decide.js';
 import { getMember, nameMatch, updateMember, type Member } from './members.js';
@@ -82,7 +81,7 @@ export async function setAutoApproval(on: boolean, admin: string): Promise<void>
   await audit({ actor: admin, action: on ? 'admin.auto_approval_on' : 'admin.auto_approval_off', subjectRef: 'auto_approval', reason: 'Switched on the ID checks page' });
 }
 /** Should this application be told about the AI check now, and then be checked by it? */
-export const autoCheckFor = async (role: string): Promise<boolean> => AUTO_ROLES.includes(role) && aiOn() && (await autoApprovalOn()) && (await getLimits()).enabled;
+export const autoCheckFor = async (role: string): Promise<boolean> => AUTO_ROLES.includes(role) && aiOn() && (await autoApprovalOn());
 
 export async function queueAutoCheck(memberId: number): Promise<void> {
   await cancelJobs(`autocheck:${memberId}`);
@@ -378,7 +377,7 @@ export async function autoReport() {
      from member_auto_checks a join members m on m.id = a.member_id left join categories c on c.id = m.category_id
      where a.outcome = 'approved' order by a.id desc limit 20`)).rows;
   const cost = Number((await db.query<{ c: string }>("select coalesce(sum(cost_usd), 0) as c from ai_calls where purpose = 'verify' and at > $1", [since])).rows[0].c);
-  return { enabled: await autoApprovalOn(), aiReady: aiOn() && (await getLimits()).enabled, last30: { ...n, cost }, recent, rules: RULES.map(({ code, part, text }) => ({ code, part, text })), limits: AUTO };
+  return { enabled: await autoApprovalOn(), aiReady: aiOn(), last30: { ...n, cost }, recent, rules: RULES.map(({ code, part, text }) => ({ code, part, text })), limits: AUTO };
 }
 /** The latest check of one application, with the rules in words. */
 export async function autoCheckOf(memberId: number) {

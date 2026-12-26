@@ -14,6 +14,25 @@ import { complaintMatches, named, openMatches, whichMatch, whichOptions } from '
 import { fileReport, signal } from './reports.js';
 import { REASONS, RULES } from './rules.js';
 
+// "No response", "not receiving calls", typed fast on a phone: "resonpone", "rosponce", "revice", "recieve", "replay".
+const RESP = String.raw`(?:r[eoi]s\w{0,3}p\w{0,2}n(?!sib)\w*|repon[sc]\w*|repl(?:y|ys|ies|ied|ying|ay\w*)|ans+w?e?r\w*)`;
+const RECV = String.raw`(?:rec[ei]*v\w*|rev[ei]+c\w*|res[ei]+v\w*)`;
+const CALLS = String.raw`(?:phone|fone|mobile|cal+s?|msgs?|mes+ages?|whatsapp)`;
+const NOT = String.raw`(?:not|never|no|nt|didn'?t|doesn'?t|hasn'?t|haven'?t|isn'?t|aren'?t|won'?t)`;
+const NO_REPLY = new RegExp([
+  String.raw`\b${NOT}\b.{0,30}\b${RESP}`,
+  String.raw`\b${NOT}\b.{0,20}\b${RECV}.{0,25}\b${CALLS}\b`,
+  String.raw`\b${CALLS}\b.{0,20}\b${NOT}\b.{0,10}\b(?:${RECV}|connect\w*|going|reach\w*)`,
+  String.raw`\b${NOT} pi(?:c|k|ck)\w{0,3} (?:up )?(?:the |my |our |any )?${CALLS}\b`,
+  String.raw`\b(?:can'?t|cannot|can not|couldn'?t|could not|unable to|not able to) (?:reach|contact) (?:him|her|them|the)\b`,
+  String.raw`\b(?:${RESP}|pathil) ?(?:ye|e|um)? (?:illa\w*|ila|varala\w*)\b|\bedukka ?m[aā]\w+`,
+  'பதில் (?:இல்லை|இல்ல|வரல)|பதிலளிக்க|எடுக்க மாட்ட',
+].join('|'));
+/** The customer missed the worker's call: nothing the worker did wrong. */
+const I_MISSED = /\b(i|we)\b.{0,12}\b(not|n'?t|didn'?t|couldn'?t)\b.{0,12}\b\w+ (up )?(his|her|their) (phone ?)?calls?\b/g;
+/** The whole message is "no response" / "still not replying": about the person they have, though nobody is named. */
+const NO_REPLY_ONLY = new RegExp(String.raw`^\W*(?:(?:still|but|there|is|was|sir|madam|hello|hi|till now|i|we|am|are|got|getting|have) )*${NOT} (?:(?:any|even|a|single|one|proper|get|got|getting|giving|give|given|yet) )*${RESP}(?: (?:yet|still|till now|until now|from|side|sir|madam|at all|also|so far|today|now|please))*\W*$`);
+
 /** Reasons read from words, most serious first (a theft also "did not finish" is a theft). */
 const WORDS: Array<[string, RegExp]> = [
   ['harassment', /\b(harass\w*|threat\w*|touched me|misbehav\w* with (me|my)|unsafe|scared|molest\w*|stalk\w*)\b/],
@@ -30,14 +49,18 @@ const WORDS: Array<[string, RegExp]> = [
 export function reasonFrom(text: string): string | undefined {
   const t = ` ${text.toLowerCase().replace(/’/g, "'")} `
     // praise with a "not" in it is not a complaint: "he was not rude", "never late", "did not ask extra money"
-    .replace(NOT_BAD, ' ').replace(/\bno (problems?|issues?|complaints?|need)( at all)?( with (him|her|them))?\b/g, ' ');
-  return WORDS.find(([, re]) => re.test(t))?.[0];
+    .replace(NOT_BAD, ' ').replace(I_MISSED, ' ').replace(/\bnot (a |that )?bad\b/g, ' ').replace(/\bno (problems?|issues?|complaints?|need)( at all)?( with (him|her|them))?\b/g, ' ');
+  const found = WORDS.find(([, re]) => re.test(t))?.[0];
+  // a more serious word in the same message wins; the misspelt "no reply" comes before "late", "rude"...
+  if ((!found || !BEFORE_NO_SHOW.has(found)) && NO_REPLY.test(t)) return 'no_show';
+  return found;
 }
+const BEFORE_NO_SHOW = new Set(['harassment', 'theft', 'fraud', 'advance_payment']);
 /** A "not" right before a bad word: the bad thing did not happen. */
 const NOT_BAD = /\b(not|never|no|wasn'?t|isn'?t|didn'?t|did not|does not|doesn'?t|without( any)?|nothing( was)?)\s+((even|at all|very|too|so|a bit|any|come|came|coming|ask(ed|ing)?|charg(e|ed|ing)|take|took|demand(ed)?|for|me|be|been|make|made|leave|left)\s+){0,3}(rude|late|dirty|mess|messy|untidy|arrogant|fraud|cheat\w*|scam\w*|fake|thief|steal\w*|stole|stolen|theft|threat\w*|harass\w*|shout\w*|scold\w*|abus\w*|misbehav\w*|over ?charg\w*|extra( (money|charge))?|more money|too much|(in )?advance|double|expensive|costly)\b/g;
-const ABOUT_PERSON = /\b(he|she|they|him|her|them|his|nobody|no one|anyone|someone|phone|call|calls|avar|avaru|avan|aalu)\b|\b(the|that|your|this) (guy|man|person|shop|shopkeeper)\b|\b(worker|plumber|electrician|carpenter|painter|mechanic|technician)\b|அவர்|அவன்|போன்|யாரும்/;
+export const ABOUT_PERSON = /\b(he|she|they|him|her|them|his|nobody|no one|anyone|someone|phone|call|calls|avar|avaru|avan|aalu)\b|\b(the|that|your|this) (guy|man|person|shop|shopkeeper)\b|\b(worker|plumber|electrician|carpenter|painter|mechanic|technician)\b|அவர்|அவன்|போன்|யாரும்/;
 /** Asking for something new ("water not coming, need plumber") is a request, not a complaint. */
-const NEW_NEED = /\b(need|needed|want|wanted|required|require|venum|venam|vendum|looking for|send (a|an|me))\b|வேண்டும்/;
+export const NEW_NEED = /\b(need|needed|want|wanted|required|require|venum|venam|vendum|looking for|send (a|an|me))\b|வேண்டும்/;
 /** Asking us, not telling us: "is it ok?", "is 800 fair", "sariya?". */
 const ASKING = /[?？]\s*$|\bwhat (to|can i|should i|shall i|do i) ?(do)?\b|\benna (pann?a\w*|seiya\w*)\b|என்ன (செய்ய|பண்ண)|\b(is|was) (it|this|that|he|she|\d+)\b.*\b(ok|okay|fair|normal|right|correct|reasonable|too much|costly)\b|\b(sariya|correct ?ah|ok ?va|normal ?ah)\b|சரியா|நியாயமா/i;
 const ASKING_LATE = /\bwhat (to|can i|should i|shall i) ?(do)?\b|\benna (pann?a\w*|seiya\w*)\b|என்ன (செய்ய|பண்ண)/i;
@@ -50,13 +73,15 @@ registerAction({
   // their words name a problem with a person ("water not coming" is a new need, not a complaint), and only
   // when they have a match to be about (else other rules go on)
   // "he is late, what to do?" is a question about the booking (safety/status.ts), not a complaint yet
-  rule: (t) => !!reasonFrom(t) && !(reasonFrom(t) === 'late' && ASKING_LATE.test(t)) && ABOUT_PERSON.test(` ${t} `) && !NEW_NEED.test(t.replace(/\b(do not|don'?t|no longer) (want|need)\b/g, '')), // "I don't want him" is not a new need
+  rule: (t) => !!reasonFrom(t) && !(reasonFrom(t) === 'late' && ASKING_LATE.test(t)) && (ABOUT_PERSON.test(` ${t} `) || NO_REPLY_ONLY.test(t)) && !NEW_NEED.test(t.replace(/\b(do not|don'?t|no longer) (want|need)\b/g, '')), // "I don't want him" is not a new need
   order: 15,
   plan: async (ctx, value, picked) => {
     const all = await complaintMatches(ctx.phone, ctx.text);
     if (!all.length) return null;
     if (value === PROBE) return { arg: '' };
     if (picked) return [...all, ...(await openMatches(ctx.phone, true))].some((m) => String(m.id) === picked) ? { arg: picked } : null;
+    // "no response" while others are still being asked is about that request, not about someone they had before
+    if (NO_REPLY_ONLY.test(ctx.text.toLowerCase().replace(/’/g, "'")) && (await openRequestOf(ctx.phone))) return null;
     const v = value.trim().toLowerCase();
     // their own words first: they say more than a one-word reason
     const reason = reasonFrom(ctx.text) ?? (CODES.has(v) ? v : reasonFrom(value));
@@ -147,6 +172,8 @@ registerAction({
 
 // "Ravi was very rude to my mother": the name says who, so it is about that booking even with the AI off.
 registerSureText(async (ctx) => {
+  // only "no response": the AI took it for the customer having nothing to say ("no problem, take your time")
+  if (NO_REPLY_ONLY.test(ctx.text.toLowerCase().replace(/’/g, "'"))) return offer(ctx, 'complain', 'no_show');
   if (!reasonFrom(ctx.text) || NEW_NEED.test(ctx.text) || ASKING.test(ctx.text)) return false;
   const all = await complaintMatches(ctx.phone, ctx.text);
   return all.some((m) => named(ctx.text, m.name)) && offer(ctx, 'complain', ctx.text);

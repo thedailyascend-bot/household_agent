@@ -25,11 +25,12 @@
 <rect x="28" y="40" width="8" height="12" rx="1" fill="#fff" opacity=".9"/><rect x="8" y="52" width="48" height="3" rx="1.5" fill="${c}" opacity=".5"/></svg>`;
     }
     const skin = pick(SKIN, 5), hair = pick(HAIR, 9), shirt = pick(SHIRT, 13), style = (h >>> 17) % 4;
-    const back = style === 1 ? `<path d="M19 29c0-11 6-17 13-17s13 6 13 17v15H19z" fill="${hair}"/>` : '';
     const top = `<path d="M20.5 27c0-9 5-14.5 11.5-14.5S43.5 18 43.5 27c-3-4.5-7-6.5-11.5-6.5S23.5 22.5 20.5 27z" fill="${hair}"/>`;
-    const extra = style === 2 ? `<circle cx="32" cy="12" r="5" fill="${hair}"/>`
-      : style === 3 ? `<path d="M22 29c1 7.5 5 11 10 11s9-3.5 10-11c-2 3-5.5 4.5-10 4.5S24 32 22 29z" fill="${hair}"/>` : '';
-    return `${open}<rect width="64" height="64" fill="${bg}"/>${back}
+    // a name does not say whether it is a man or a woman, so no bun, long hair or beard: short hair or a work cap
+    const cap = pick(SHIRT, 21);
+    const extra = style === 1 ? `<path d="M20.5 25c0-8 5-12.5 11.5-12.5S43.5 17 43.5 25z" fill="${cap}"/><path d="M19 24.5h26a1.6 1.6 0 0 1 0 3.2H19a1.6 1.6 0 0 1 0-3.2z" fill="${cap}"/><path d="M19 27.7h26" stroke="#000" stroke-opacity=".18" stroke-width=".8"/>`
+      : style === 3 ? `<g fill="${hair}"><circle cx="24" cy="18" r="4"/><circle cx="29" cy="14.500" r="4.200"/><circle cx="35" cy="14.500" r="4.200"/><circle cx="40" cy="18" r="4"/></g>` : '';
+    return `${open}<rect width="64" height="64" fill="${bg}"/>
 <path d="M11 66c0-13 9.5-20 21-20s21 7 21 20z" fill="${shirt}"/>
 <rect x="28" y="36" width="8" height="11" rx="3.5" fill="${skin}"/>
 <circle cx="32" cy="28" r="11.5" fill="${skin}"/>${top}${extra}

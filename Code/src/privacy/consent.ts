@@ -9,7 +9,7 @@ import { getDb } from '../db/index.js';
 import { registerChoice, registerCommand, route, setConsentGate, norm, type Ctx } from '../conversation/router.js';
 import { setLang } from '../messaging/contacts.js';
 import { deleteContactData } from './delete.js';
-import { CONSENT_VERSION } from './policy.js';
+import { CONSENT_VERSION, STILL_AGREED } from './policy.js';
 import { t, type Lang } from '../i18n.js';
 import { areaNames } from '../conversation/areas.js';
 import { outsideArea } from '../services/outside.js';
@@ -130,7 +130,7 @@ export function detectLang(text: string): Lang | undefined {
   return 'en';
 }
 
-export const hasConsent = (ctx: Ctx) => ctx.contact.consent_version === CONSENT_VERSION;
+export const hasConsent = (ctx: Ctx) => ctx.contact.consent_version === CONSENT_VERSION || STILL_AGREED.includes(ctx.contact.consent_version ?? '');
 
 /** Pre-consent language, kept in the conversation state while the notice waits for an answer. */
 const CONSENT_FLOW = 'consent';

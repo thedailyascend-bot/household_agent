@@ -261,3 +261,27 @@ test('trade names with a slip are read; real words close to them are not', async
   assert.equal(await slug('my number is wrong'), undefined);
   assert.equal(await slug('carpet cleaning'), undefined);
 });
+
+test('a worker who agreed to the longer notice before is not asked again at a job alert; one from before that is', async () => {
+  for (const [v, asked] of [['2026-12-v4', false], ['2026-11-v3', true], [null, true]] as const) {
+    const w = await addMember(`Old worker ${v}`, 'painter');
+    await q('update contacts set consent_version = $2, consented_at = now() where phone = $1', [w, v]);
+    // a notice left on their screen from before must not hold them either
+    if (!asked) await q("insert into conversation_state (phone, flow, step, data, updated_at) values ($1, 'consent', 'notice', '{\"lang\":\"en\",\"at\":0}', now())", [w]);
+    const c = await newPhone(`Needs painter ${v}`);
+    await text(c, 'hi'); await tap(c, 'consent:lang:en'); await tap(c, 'consent:yes:en');
+    await text(c, 'need a painter in Ambattur today');
+    const alert = (await outs(w)).findLast((m) => ids(m).some((i: string) => i.startsWith('job:')));
+    assert.ok(alert, `${v}: got the job alert`);
+    await tap(w, ids(alert)[0]);
+    const said = JSON.stringify((await outs(w)).slice(-2));
+    assert.equal(/consent:/.test(said), asked, `${v}: ${said}`);
+    if (!asked) {
+      assert.match(said, /The customer is choosing/);
+      assert.equal((await q('select consent_version v from contacts where phone = $1', [w]))[0].v, v, 'what they agreed to stays on record');
+      await text(w, 'hi');
+      assert.doesNotMatch(JSON.stringify(await lastOut(w)), /consent:/);
+    }
+    await q("update members set status = 'suspended' where phone = $1", [w]); // out of the way of the next round
+  }
+});

@@ -23,7 +23,7 @@ async function drawAuto() {
   });
   const n = a.last30, parts = [...new Set(a.rules.map((r) => r.part))];
   autoBox.replaceChildren(el('div', { class: 'card auto-approve' },
-    el('div', { class: 'aa-head' }, el('div', {}, el('h2', {}, 'Automatic approval ', tag(a.enabled ? (a.aiReady ? 'ON' : 'ON, but the AI is off') : 'OFF', a.enabled && a.aiReady ? 'real' : a.enabled ? 'failed' : '')),
+    el('div', { class: 'aa-head' }, el('div', {}, el('h2', {}, 'Automatic approval ', tag(a.enabled ? (a.aiReady ? 'ON' : 'ON, but no AI key') : 'OFF', a.enabled && a.aiReady ? 'real' : a.enabled ? 'failed' : '')),
       el('p', { class: 'muted small' }, a.aiReady ? 'For new workers and shops only. Brokers, house owners, job seekers, companies and a second kind of work always wait for a person. The AI starts 5 to 10 minutes after someone applies; you can decide before it.'
         : 'The AI is not available: add the Anthropic key, or switch the AI on in AI usage. Until then a person checks everyone.')),
       el('label', { class: 'switch' }, box, el('span', { class: 'track' }), el('span', {}, a.enabled ? 'On' : 'Off'))),

@@ -94,6 +94,49 @@ test('"he did not come, not picking the phone": sorry, recorded, then a typed ye
   assert.ok(!asked.some((x) => x.full_name === 'Joseph'), 'never the person reported');
 });
 
+test('"no response", however it is typed, is read as not answering; other sentences with those words are not', () => {
+  for (const bad of ['no resonpone', 'they not revice the calls and rosponce from them', 'no response', 'not responding', 'he is not recieving my call', 'no reply from him',
+    'not replaying to my msg', 'phone not reachable', 'call not connecting to him', 'i cannot reach him', 'they did not anser', 'not pic the call', 'no responce till now',
+    'avar phone edukka matengiraru', 'response illa', 'அவர் பதில் இல்லை', 'i did not receive any call from him'])
+    assert.equal(reasonFrom(bad), 'no_show', bad);
+  for (const fine of ['he is responsible', 'not a bad response, good work', 'i could not attend his call', 'i did not receive his call', 'no problem, he responded fast', 'did not receive the bill', 'please review my request', 'fan not working'])
+    assert.equal(reasonFrom(fine), undefined, fine);
+  assert.equal(reasonFrom('he took advance and no response'), 'advance_payment');
+});
+
+test('the real chat: "no resonpone", Find someone else, then "they not revice the calls": always about that person', async () => {
+  const joseph = (await q<any>("select phone from members where full_name = 'Joseph'"))[0].phone;
+  const c = await person('No Response Customer');
+  const r = await matched(c, joseph);
+  await text(c, 'no resonpone');
+  assert.match((await lastOut(c)).text, /Shall I record that Joseph \(Carpenter\) did not come or answer\?/);
+  await tap(c, `act:yes:change_person:${r.id}`);
+  assert.match((await lastOut(c)).text, /Shall we arrange someone else/);
+  await text(c, 'they not revice the calls and rosponce from them');
+  assert.match((await lastOut(c)).text, /Shall I record that Joseph \(Carpenter\) did not come or answer\?/);
+  assert.equal((await q('select 1 from reports where request_id = $1', [r.id])).length, 0, 'nothing on record before the yes');
+  await text(c, 'yes');
+  assert.match((await lastOut(c)).text, /Shall I find another Carpenter near Korattur/);
+  await text(c, 'yes');
+  assert.equal((await reqs(c)).length, 2, 'others are asked');
+  // now others are being asked: "no response" is about this search, not a complaint about anyone
+  await text(c, 'no response');
+  assert.doesNotMatch(JSON.stringify(await lastOut(c)), /Shall I record|What do you need help with/);
+});
+
+test('words nobody can read, twice, about the person: asked about them, never "what do you need help with?"', async () => {
+  const joseph = (await q<any>("select phone from members where full_name = 'Joseph'"))[0].phone;
+  const c = await person('Unclear Customer');
+  await matched(c, joseph);
+  await text(c, 'zzqq hmm');
+  assert.match((await lastOut(c)).text, /Is this about Joseph/);
+  await text(c, 'they zzqq the bbrr');
+  assert.match((await lastOut(c)).text, /Do you want me to record a complaint about Joseph\?/);
+  await tap(c, 'act:no');
+  await text(c, 'ac remote not responding');
+  assert.doesNotMatch(JSON.stringify(await lastOut(c)), /Shall I record/);
+});
+
 test('"no" drops the offer; anything else is handled as usual', async () => {
   const joseph = (await q<any>("select phone from members where full_name = 'Joseph'"))[0].phone;
   const c = await person('Second Customer');

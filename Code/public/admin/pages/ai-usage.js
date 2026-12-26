@@ -46,7 +46,7 @@ async function draw(box) {
   const pct = (a, b) => (b ? `${Math.min(100, Math.round((a / b) * 100))}% of ${usd(b, 2)}` : 'no budget');
 
   const tiles = el('div', { class: 'tiles' },
-    t('Status', !d.keySet ? tag('No key', 'pending') : L.enabled ? tag('On', 'real') : tag('Switched off', 'failed'), d.model),
+    t('Status', !d.keySet ? tag('No key', 'pending') : tag('On', 'real'), d.model),
     t('Today', usd(d.today.cost, 4), `${d.today.calls} calls · ${pct(d.today.cost, L.dailyUsd)}`),
     t('This month', usd(d.month.cost, 4), `${d.month.calls} calls · ${pct(d.month.cost, L.monthlyUsd)}`),
     t('Average per call', usd(d.month.avg, 6), `this month · cap ${usd(L.perCallUsd, 5)}`),
@@ -71,9 +71,8 @@ async function draw(box) {
   const num = (key, step, min, max) => el('input', { id: `ai-${key}`, type: 'number', step, min, max, value: shown(key, L[key]) });
   const f = {
     perCallUsd: num('perCallUsd', '0.001', '0.001', '1'), dailyUsd: num('dailyUsd', '1', '0', '10000'),
-    monthlyUsd: num('monthlyUsd', '10', '0', '100000'), perPersonDaily: num('perPersonDaily', '1', '0', '1000'),
+    monthlyUsd: num('monthlyUsd', '10', '0', '100000'), perPersonDaily: num('perPersonDaily', '1', '1', '1000'),
   };
-  const on = el('input', { type: 'checkbox', checked: L.enabled });
   const row = (key, label, help) => el('div', { class: 'f' }, el('label', { class: 'f-label', for: `ai-${key}` }, label), f[key], el('div', { class: 'f-help' }, help));
   const est = el('p', { class: 'f-help', style: 'margin:12px 0 0' });
   const p = d.prices;
@@ -91,23 +90,23 @@ async function draw(box) {
   Object.values(f).forEach((i) => i.addEventListener('input', explain));
   explain();
   const save = el('button', { class: 'primary', onclick: async () => {
-    const limits = { enabled: on.checked, perCallUsd: kept('perCallUsd'), dailyUsd: kept('dailyUsd'), monthlyUsd: kept('monthlyUsd'), perPersonDaily: kept('perPersonDaily') };
-    const body = `${limits.enabled ? 'AI on' : 'AI switched off'} · ${usd(limits.perCallUsd)} per call · ${usd(limits.dailyUsd, 2)} a day · ${usd(limits.monthlyUsd, 2)} a month · ${limits.perPersonDaily} calls per person a day. The change is logged.`;
+    const limits = { perCallUsd: kept('perCallUsd'), dailyUsd: kept('dailyUsd'), monthlyUsd: kept('monthlyUsd'), perPersonDaily: kept('perPersonDaily') };
+    const body = `${usd(limits.perCallUsd)} per call · ${usd(limits.dailyUsd, 2)} a day · ${usd(limits.monthlyUsd, 2)} a month · ${limits.perPersonDaily} calls per person a day. The change is logged.`;
     if (!(await ask({ title: 'Save AI limits?', body, ok: 'Save' }))) return;
     try { await api('/admin/api/ai/limits', { limits }); toast('AI limits saved', 'ok'); draw(box); } catch (e) { toast(e.message, 'bad'); }
   } }, 'Save limits');
   const rateBtn = el('button', { title: 'Fetch today\'s US$ to ₹ rate (European Central Bank)', onclick: async () => {
     try { const r = await api('/admin/api/ops/rate', {}); toast(`Rate updated: ₹${r.rate.rate} per US$`, 'ok'); draw(box); } catch { /* shown by api() */ }
   } }, 'Update ₹ rate');
-  const reset = el('button', { onclick: () => { for (const k of Object.keys(f)) f[k].value = shown(k, d.defaults[k]); on.checked = d.defaults.enabled; explain(); } }, 'Defaults');
+  const reset = el('button', { onclick: () => { for (const k of Object.keys(f)) f[k].value = shown(k, d.defaults[k]); explain(); } }, 'Defaults');
   const limitsCard = el('div', { class: 'card' },
     el('h3', { style: 'margin-top:0' }, 'Limits'),
-    el('label', { class: 'switch', style: 'margin-bottom:12px' }, on, el('span', { class: 'track' }), 'AI on (reading requests and answering questions)'),
+    el('p', { class: 'f-help', style: 'margin:0 0 12px' }, 'The AI reads every chat. It pauses only when one of these limits is reached.'),
     el('div', { class: 'form-grid' },
       row('perCallUsd', 'Most one call may cost (₹)', 'The reply is cut shorter to stay under this. Too low and calls are skipped.'),
       row('dailyUsd', 'Daily limit (₹)', 'India time. When reached, the AI waits until tomorrow; the chat keeps working without it.'),
       row('monthlyUsd', 'Monthly limit (₹)', 'Calendar month, India time.'),
-      row('perPersonDaily', 'AI calls per person per day', 'Stops one person using up the budget. 0 = no AI for chat users.')),
+      row('perPersonDaily', 'AI calls per person per day', 'Stops one person using up the budget. Set it high: past it, the AI no longer reads that person until tomorrow.')),
     est,
     el('div', { class: 'row', style: 'margin-top:12px' }, save, reset, rateBtn));
 
@@ -121,7 +120,7 @@ async function draw(box) {
       const r = await api('/admin/api/ai/try', { text: q.value.trim() });
       const c = r.call;
       const cache = c?.cacheRead ? ` + ${c.cacheRead} cached` : c?.cacheWrite ? ` + ${c.cacheWrite} written to cache` : '';
-      const cost = c ? `\n(${c.status}${c.note ? `: ${c.note}` : ''} · ${c.inTok}${cache} in / ${c.outTok} out tokens · ${usd(c.cost, 6)}${c.ms ? ` · ${c.ms} ms` : ''})` : '\n(no call made: the AI is switched off)';
+      const cost = c ? `\n(${c.status}${c.note ? `: ${c.note}` : ''} · ${c.inTok}${cache} in / ${c.outTok} out tokens · ${usd(c.cost, 6)}${c.ms ? ` · ${c.ms} ms` : ''})` : '\n(no call made)';
       out.textContent = (r.reply ?? (c?.status === 'ok' ? 'The guide treated this as not a question: in the chat it goes to the normal steps.' : 'No answer.')) + cost;
       draw(box);
     } catch (e) { out.textContent = e.message; }

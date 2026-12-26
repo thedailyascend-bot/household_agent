@@ -1,6 +1,7 @@
 // AI spending: Haiku only, every call recorded (tokens and cost, never the message), and limits the team
 // sets on the Settings page: a cost cap per call, a daily and a monthly budget, and calls per person per day.
-// When a limit is reached the AI is skipped and the chat falls back to the keyword reader / plain menu.
+// There is no off switch: with a key set, the AI reads every chat. Only when a limit is reached (or the AI fails)
+// does the chat fall back to the keyword reader / plain menu.
 import { getRate } from '../ops/rate.js';
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
@@ -17,25 +18,23 @@ export const HAIKU = 'claude-haiku-5-5';
 export const aiModel = (): string => (PRICES[config.anthropic.model] ? config.anthropic.model : HAIKU);
 
 export interface AiLimits {
-  enabled: boolean;        // master switch for every AI call
   perCallUsd: number;      // most one call may cost (sets the reply length)
   dailyUsd: number;        // India-time day
   monthlyUsd: number;      // calendar month, India time
-  perPersonDaily: number;  // calls one chat user may cause per day
+  perPersonDaily: number;  // calls one chat user may cause per day: high enough for every message of a long chat, a stop for abuse only
 }
-export const DEFAULT_LIMITS: AiLimits = { enabled: true, perCallUsd: 0.0005, dailyUsd: 0.5, monthlyUsd: 5, perPersonDaily: 20 };
+export const DEFAULT_LIMITS: AiLimits = { perCallUsd: 0.0005, dailyUsd: 0.5, monthlyUsd: 5, perPersonDaily: 200 };
 
 /** null if fine, else why not. */
 export function checkLimits(x: unknown): string | null {
   const l = x as AiLimits;
   if (!l || typeof l !== 'object') return 'Limits are missing';
-  if (typeof l.enabled !== 'boolean') return 'enabled must be true or false';
   const num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
   if (!num(l.perCallUsd, 0.00001, 0.01)) return 'Cost per call must be between $0.00001 and $0.01';
   if (!num(l.dailyUsd, 0, 100)) return 'Daily limit must be between $0 and $100';
   if (!num(l.monthlyUsd, 0, 1000)) return 'Monthly limit must be between $0 and $1000';
   if (l.dailyUsd > l.monthlyUsd) return 'The daily limit cannot be more than the monthly limit';
-  if (!Number.isInteger(l.perPersonDaily) || l.perPersonDaily < 0 || l.perPersonDaily > 1000) return 'Calls per person per day must be a whole number from 0 to 1000';
+  if (!Number.isInteger(l.perPersonDaily) || l.perPersonDaily < 1 || l.perPersonDaily > 1000) return 'Calls per person per day must be a whole number from 1 to 1000';
   return null;
 }
 
@@ -43,14 +42,17 @@ export async function getLimits(): Promise<AiLimits> {
   const db = await getDb();
   const raw = (await db.query<{ value: any }>("select value from settings where key = 'ai_limits'")).rows[0]?.value;
   const saved = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  const merged = { ...DEFAULT_LIMITS, ...(saved ?? {}) };
+  const { enabled, ...kept } = saved ?? {};
+  const merged: AiLimits = { ...DEFAULT_LIMITS, ...kept };
+  // saved while there was an off switch and 20 calls a person: that switch no longer counts, and the AI reads every message
+  if (enabled !== undefined) merged.perPersonDaily = Math.max(Number(merged.perPersonDaily) || 0, DEFAULT_LIMITS.perPersonDaily);
   return checkLimits(merged) ? { ...DEFAULT_LIMITS } : merged;
 }
 
 export async function saveLimits(l: AiLimits, admin: string): Promise<AiLimits> {
   const db = await getDb();
   const before = await getLimits();
-  const next: AiLimits = { enabled: l.enabled, perCallUsd: l.perCallUsd, dailyUsd: l.dailyUsd, monthlyUsd: l.monthlyUsd, perPersonDaily: l.perPersonDaily };
+  const next: AiLimits = { perCallUsd: l.perCallUsd, dailyUsd: l.dailyUsd, monthlyUsd: l.monthlyUsd, perPersonDaily: l.perPersonDaily };
   await db.query("insert into settings (key, value) values ('ai_limits', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify(next)]);
   await audit({ actor: admin, action: 'admin.ai_limits_changed', subjectRef: 'ai_limits', reason: 'AI limits changed on the Settings page', data: { before, after: next } });
   return next;
@@ -78,7 +80,6 @@ export const estTokens = (chars: number): number => Math.ceil(chars / 3.2) + 10;
 export const VERIFY_CALL_USD = 0.002;
 /** The most one photo can cost in input tokens (Claude's own ceiling per picture). */
 export const PHOTO_TOKENS = 4784;
-export const HALF_USED = 'Half of this person\'s AI calls are used: the rest is kept for understanding them';
 export interface CallPlan { ok: true; maxTokens: number }
 export interface Blocked { ok: false; reason: string }
 
@@ -88,7 +89,6 @@ export interface Blocked { ok: false; reason: string }
  */
 export async function planCall(contactRef: string | null, inputChars: number, wantOut: number, minOut: number, purpose = '', look = 0): Promise<CallPlan | Blocked> {
   const l = await getLimits();
-  if (!l.enabled) return { ok: false, reason: 'AI is switched off' };
   const p = PRICES[aiModel()];
   const cap = purpose === 'verify' ? VERIFY_CALL_USD : l.perCallUsd;
   const inCost = ((estTokens(inputChars) * 1.25 + look) * p.in) / 1e6; // worst case: the instructions are written to the cache
@@ -102,8 +102,6 @@ export async function planCall(contactRef: string | null, inputChars: number, wa
      from ai_calls where at >= $2`, [day, month, contactRef])).rows[0];
   if (Number(s.today) >= l.dailyUsd) return { ok: false, reason: `Daily limit ($${l.dailyUsd}) reached` };
   if (Number(s.month) >= l.monthlyUsd) return { ok: false, reason: `Monthly limit ($${l.monthlyUsd}) reached` };
-  // reading before a fixed answer uses at most half of a person's calls: the rest is kept for understanding what they write
-  if (contactRef && purpose === 'read' && s.mine >= Math.floor(l.perPersonDaily / 2)) return { ok: false, reason: HALF_USED };
   if (contactRef && purpose !== 'verify' && s.mine >= l.perPersonDaily) return { ok: false, reason: `This person reached ${l.perPersonDaily} AI calls today` };
   return { ok: true, maxTokens: Math.min(wantOut, roomOut) };
 }

@@ -5,10 +5,11 @@
 //   a house with no "rent" or "buy" -> rent or buy?
 //   anything else -> what kind of help, keeping the words and the area they typed
 import { clock } from '../clock.js';
-import { lastRequest, openRequest, reqVars } from './actions.js';
+import { lastRequest, offer, openRequest, reqVars } from './actions.js';
 import { registerFlow, setClarifier, startTyped, type Ctx } from './router.js';
 import { startFromText as startProperty } from '../flows/property.js';
 import type { TextKey } from '../i18n.js';
+import { ABOUT_PERSON, NEW_NEED } from '../safety/complain.js';
 import { openMatches, whichMatch } from '../safety/matches.js';
 import { findPlace } from '../services/places.js';
 import { oneLine } from '../services/understand.js';
@@ -45,6 +46,11 @@ async function clarify(ctx: Ctx): Promise<void> {
     return ctx.reply({ kind: 'buttons', text: `${ctx.t(key, reqVars(ctx, open))}\n\n${ctx.t('clr_open')}`, buttons: [
       ...(open.status === 'offered' ? [{ id: 'act:yes:change_person:' + open.id, title: ctx.t('chg_btn_other') }] : []),
       { id: `act:yes:cancel_request:${open.id}`, title: ctx.t('clr_btn_cancel') }, { id: 'clr:new', title: ctx.t('clr_btn_new') }] });
+  }
+  // asked "tell me in a few more words" and they did, about the person: never start over with "what do you need?"
+  if (again && ABOUT_PERSON.test(` ${text.toLowerCase()} `) && !NEW_NEED.test(text.toLowerCase()) && !findPlace(text) && !(await openRequest(ctx.phone))) {
+    const last = (await openMatches(ctx.phone))[0];
+    if (last?.assigned_at && clock.now().getTime() - new Date(last.assigned_at).getTime() < FRESH_MS && (await offer(ctx, 'complain', 'other'))) return ctx.clearState();
   }
   const about = again ? {} : whichMatch(text, await openMatches(ctx.phone)); // the one they name, else the newest
   const match = about.one ?? about.many?.[0];

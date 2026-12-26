@@ -12,7 +12,7 @@ import { clock } from '../clock.js';
 import { config } from '../config.js';
 import { aiReadIt } from '../conversation/turn.js';
 import { getDb } from '../db/index.js';
-import { aiModel, getLimits, HAIKU, HALF_USED, PHOTO_TOKENS, planCall, recordCall } from './aiUsage.js';
+import { aiModel, HAIKU, PHOTO_TOKENS, planCall, recordCall } from './aiUsage.js';
 import { findPlace, PLACES } from './places.js';
 import { keywordUnderstander, oneLine, setUnderstander, type ReadResult, type Understanding, type Understander, type Urgency } from './understand.js';
 
@@ -37,7 +37,7 @@ async function callAi(body: Record<string, unknown>, o: CallOpts): Promise<any |
   if (o.purpose !== 'read') aiReadIt();
   const plan = await planCall(who, raw.length + 2 * (raw.match(/[^\x00-\x7f]/g)?.length ?? 0), o.wantOut, o.minOut, o.purpose, (o.photos?.length ?? 0) * PHOTO_TOKENS);
   if (!plan.ok) {
-    if (plan.reason !== 'AI is switched off' && plan.reason !== HALF_USED) await recordCall({ purpose: o.purpose, contactRef: who, status: 'blocked', note: plan.reason });
+    await recordCall({ purpose: o.purpose, contactRef: who, status: 'blocked', note: plan.reason });
     return null;
   }
   const model = aiModel();
@@ -92,7 +92,7 @@ const sameWords = (text: string) => text.toLowerCase().replace(/[\s\u200b]+/g, '
  * a reply, '' (asked, nothing to say: remembered too) or null (failed or skipped: not remembered).
  */
 async function remembered(purpose: string, who: string | null | undefined, parts: string[], fresh: () => Promise<string | null>): Promise<string | null> {
-  if (!aiOn() || !(await getLimits()).enabled) return null;
+  if (!aiOn()) return null;
   const key = createHash('sha256').update([purpose, aiModel(), ...parts].join('\u0001')).digest('hex');
   const db = await getDb();
   const now = clock.now();

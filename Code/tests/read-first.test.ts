@@ -209,16 +209,16 @@ test('the answer comes after the pause, and the time the AI takes counts inside 
   } finally { config.replyPauseMs = 0; slow = 0; }
 });
 
-test('half of a person\'s daily calls are kept for understanding what they write', async () => {
+test('after 25 calls in a day the AI still reads before a fixed answer goes out', async () => {
   answer = null;
   const p = await person('Busy');
   const ref = (await q<any>('select ref from contacts where phone = $1', [p]))[0].ref;
-  await q("insert into ai_calls (at, purpose, model, contact_ref, cost_usd, status) select (select max(at) from ai_calls), 'read', 'claude-haiku-5-5', $1, 0, 'ok' from generate_series(1, 10)", [ref]);
+  await q("insert into ai_calls (at, purpose, model, contact_ref, cost_usd, status) select (select max(at) from ai_calls), 'read', 'claude-haiku-5-5', $1, 0, 'ok' from generate_series(1, 25)", [ref]);
   answer = { send: 'new', text: SAME };
   read.length = 0;
   await tap(p, `svc:cat:${await plumber()}`, 'Plumber');
-  assert.equal(read.length, 0);
-  assert.match((await last(p)).text, /^Plumber, okay/);
+  assert.equal(read.length, 1);
+  assert.equal((await last(p)).text, SAME);
   const { planCall } = await import('../src/services/aiUsage.js');
   assert.equal((await planCall(ref, 3000, 100, 50, 'decide')).ok, true);
 });

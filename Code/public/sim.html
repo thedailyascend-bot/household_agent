@@ -57,6 +57,7 @@
   .row.unread .tm { color: var(--green-2); font-weight: 600; }
   .row .pv { flex: 1; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 3px; min-width: 0; }
   .row .pv span { overflow: hidden; text-overflow: ellipsis; }
+  .row .pv svg { width: 16px; height: 11px; flex: none; }
   .row .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--green); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
   .row .tagl { font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; background: #e7f0ff; color: #1d4ed8; }
   .row .tagl.flow { background: #fff1d6; color: #8a5300; }
@@ -155,7 +156,10 @@
   .btns button svg { width: 17px; height: 17px; }
 
   .media { margin: -3px -4px 4px -6px; border-radius: 6px; overflow: hidden; background: #d7d1c8; }
-  .media img { display: block; max-width: 330px; max-height: 330px; width: 100%; object-fit: cover; }
+  .media img { display: block; width: 100%; max-height: 330px; object-fit: cover; }
+  /* like WhatsApp: the photo sets the width, the words under it wrap */
+  .msg:has(.media) { width: 330px; }
+  .msg:has(.media) .bub { width: 100%; box-sizing: border-box; }
   .private { display: flex; gap: 10px; align-items: center; margin: -2px -3px 4px -5px; padding: 10px; border-radius: 6px; background: rgba(11,20,26,.05); white-space: normal; }
   .private .pi { width: 38px; height: 38px; border-radius: 50%; background: #fff; display: grid; place-items: center; color: var(--green-ink); flex: none; }
   .private small { display: block; color: var(--muted); font-size: 12px; }

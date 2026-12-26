@@ -3,7 +3,6 @@
 import { inTurn, keepPrivate } from './turn.js';
 import { clock } from '../clock.js';
 import { aiDecide, aiGuide, aiOn, looksLikeQuestion } from '../services/ai.js';
-import { getLimits } from '../services/aiUsage.js';
 import { memoryOf } from '../memory.js';
 import { findPlace } from '../services/places.js';
 import { chatHistory, hideChatSoFar, PRIVATE_FLOWS, redactor } from './history.js';
@@ -308,7 +307,7 @@ const RENT_OR_BUY = /\b(rent\w*|lease|tenant|to ?let|buy\w*|purchas\w*|sell\w*|s
  *  held: the fixed message a data-entry step was about to send because it could not use their words; a reply
  *  keeps its buttons. */
 async function decideFree(ctx: Ctx, held?: Outbound): Promise<boolean> {
-  if (!aiOn() || !(await getLimits()).enabled) return false; // no AI: the word rules handle it
+  if (!aiOn()) return false; // no key: the word rules handle it
   const confirming = ctx.state.flow === 'confirm';
   const asked = confirming ? undefined : await openQuestion(ctx.phone); // a question with Yes / No buttons waits too
   const flow = ctx.state.flow && !confirming ? flows.get(ctx.state.flow) : undefined;
