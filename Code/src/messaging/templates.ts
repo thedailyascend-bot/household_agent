@@ -237,8 +237,8 @@ export const TEMPLATES = {
     category: 'UTILITY',
     purpose: 'Tell a worker or shop their ID check passed',
     body: {
-      en: 'Good news, {{1}}! You are now ID Verified as {{2}}. You will start getting requests near you.\nTip: send PHOTO to add your photo, which customers see when you say Available. Send OFF on days you cannot work, and ON when you are back.',
-      ta: 'நல்ல செய்தி, {{1}}! நீங்கள் இப்போது {{2}} ஆக ID Verified. அருகிலுள்ள கோரிக்கைகள் உங்களுக்கு வரத் தொடங்கும்.\nகுறிப்பு: PHOTO அனுப்பி உங்கள் புகைப்படத்தைச் சேர்க்கவும்; நீங்கள் Available என்றதும் வாடிக்கையாளர்கள் அதைப் பார்ப்பார்கள். வேலை செய்ய முடியாத நாட்களில் OFF, திரும்ப வந்ததும் ON அனுப்பவும்.',
+      en: 'Good news, {{1}}! You are now ID Verified as {{2}}. You will start getting requests near you.\nTip: customers see your photo when you say Available. Send PHOTO to change it. Send OFF on days you cannot work, and ON when you are back.',
+      ta: 'நல்ல செய்தி, {{1}}! நீங்கள் இப்போது {{2}} ஆக ID Verified. அருகிலுள்ள கோரிக்கைகள் உங்களுக்கு வரத் தொடங்கும்.\nகுறிப்பு: நீங்கள் Available என்றதும் வாடிக்கையாளர்கள் உங்கள் புகைப்படத்தைப் பார்ப்பார்கள். அதை மாற்ற PHOTO அனுப்பவும். வேலை செய்ய முடியாத நாட்களில் OFF, திரும்ப வந்ததும் ON அனுப்பவும்.',
     },
     buttons: { en: ['Menu'], ta: ['மெனு'] },
   },
