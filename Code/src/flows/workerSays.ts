@@ -7,6 +7,7 @@ import { t, type Lang } from '../i18n.js';
 import { registerChoice, registerSureText, type Ctx } from '../conversation/router.js';
 import { offer, PROBE, registerAction, requestById, requestLike } from '../conversation/actions.js';
 import { send } from '../messaging/outbox.js';
+import type { Outbound } from '../messaging/types.js';
 import { raiseTeamAlert } from '../ops/teamAlerts.js';
 import { releaseJob, respond, runRound } from '../services/engine.js';
 import { lastOut } from '../conversation/typedTap.js';
@@ -140,11 +141,27 @@ registerChoice('eta:', async (ctx, id) => {
 const AVAIL = /^(?:(?:yes|yeah|ya|ok|okay|sure|aama|sari|seri|sir|madam)[\s,.!]*)*(?:(?:i am|i'?m|im|am|i|naan|we are|we|it is|it's)\s+)?(?:available|free|ready|interested|have it|have (?:this|that|stock|them)|in stock|(?:can|will)\s+(?:come|do|go|take|attend|give)|coming|varen|varren|varuven|vandhuduven|mudiyum|panren|pannuven|irukku|தயார்|வர்றேன்|வருகிறேன்|முடியும்|இருக்கு)(?:\s+(?:now|today|it|this|the|job|work|sir|madam|and|do|for|tomorrow|pannidren|ok))*[\s.!]*$/iu;
 const BUSY = /^(?:(?:no|sorry|illa|sir|madam)[\s,.!]*)*(?:(?:i am|i'?m|im|am|i|naan|we are|we)\s+)?(?:not (?:available|free|possible|interested|today|now|in stock)|busy|on leave|out of station|(?:do not|don'?t|dont) have(?: it| this| stock)?|(?:can'?t|cannot|cant|will not|won'?t)(?: (?:come|do|go|take))?|mudiyadhu|mudiyathu|mudiyala|illai|stock illa\w*|முடியாது|இல்லை)(?:\s+(?:now|today|it|this|the|job|work|sir|madam))*[\s.!]*$/iu;
 const SAYS_YES = /^(yes|yeah|ya|ok|okay|s|aama|aam|sari|seri|ஆம்|ஆமா|சரி)[\s.!]*(sir|madam)?[\s.!]*$/i, SAYS_NO = /^(no|illa|illai|vendam|இல்லை|வேண்டாம்)[\s.!]*(sir|madam)?[\s.!]*$/i;
-async function waitingAlerts(phone: string): Promise<{ id: number; cat_en: string; cat_ta: string; area: string | null }[]> {
-  return (await (await getDb()).query<any>(`select a.id, c.name_en as cat_en, c.name_ta as cat_ta, q.location_name as area from alerts a join members m on m.id = a.member_id
+async function waitingAlerts(phone: string): Promise<{ id: number; cat_en: string; cat_ta: string; area: string | null; description: string | null }[]> {
+  return (await (await getDb()).query<any>(`select a.id, c.name_en as cat_en, c.name_ta as cat_ta, q.location_name as area, q.description from alerts a join members m on m.id = a.member_id
     join requests q on q.id = a.request_id join categories c on c.id = q.category_id
     where m.phone = $1 and a.response is null and a.delivery = 'sent' and q.status in ('searching', 'offered') order by a.id desc limit 3`, [phone])).rows.map((x) => ({ ...x, id: Number(x.id) }));
 }
+const askedLately = async (phone: string) => (await (await getDb()).query(`select 1 from alerts a join members m on m.id = a.member_id join messages x on x.phone = m.phone and x.direction = 'out'
+  where m.phone = $1 and a.delivery = 'sent' and x.created_at > $2 and x.body::text like '%job:avail:' || a.id || '"%' limit 1`, [phone, new Date(clock.now().getTime() - 86400_000)])).rows.length > 0;
+
+/** For a worker or shop whose words nothing else could use: the job in front of them, not a list of things to buy. */
+export async function workNow(ctx: Ctx): Promise<Outbound | undefined> {
+  const a = (await waitingAlerts(ctx.phone))[0];
+  if (a) {
+    const cat = ctx.lang === 'ta' ? a.cat_ta : a.cat_en;
+    return { kind: 'buttons', text: ctx.t('wn_waiting', { category: cat, what: a.description || cat, area: a.area ?? '' }),
+      buttons: [{ id: `job:avail:${a.id}`, title: ctx.t('wn_yes') }, { id: `job:no:${a.id}`, title: ctx.t('wn_no') }] };
+  }
+  const j = (await myJobs(ctx.phone))[0];
+  if (!j) return undefined;
+  return { kind: 'text', text: j.status === 'assigned' ? ctx.t('wn_job', { ...label(ctx, j), customer: j.customer ?? '', phone: '+' + j.seeker.replace(/^(\d{2})(\d{5})(\d+)$/, '$1 $2 $3') }) : ctx.t('av_already', label(ctx, j)) };
+}
+
 const saysAvailable = async (ctx: Ctx): Promise<boolean> => {
   const text = ctx.text.trim();
   if (/[?？]/.test(text) || text.split(/\s+/).length > 10) return false;
@@ -156,7 +173,11 @@ const saysAvailable = async (ctx: Ctx): Promise<boolean> => {
   const alerts = await waitingAlerts(ctx.phone);
   if (!alerts.length && AVAIL.test(text)) { // said once more: already noted, and never read as "cannot come"
     const j = (await myJobs(ctx.phone))[0];
-    if (!j) return false;
+    if (!j) { // the customer cancelled or chose someone while they typed: say so, never "what do you need help with?"
+      if (!(await askedLately(ctx.phone))) return false;
+      await ctx.reply({ kind: 'text', text: ctx.t('av_closed') });
+      return true;
+    }
     await ctx.reply({ kind: 'text', text: ctx.t(j.status === 'assigned' ? 'av_already_chosen' : 'av_already', label(ctx, j)) });
     return true;
   }

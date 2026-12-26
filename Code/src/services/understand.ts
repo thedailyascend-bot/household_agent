@@ -66,7 +66,7 @@ const BUY_WORDS = ['buy', 'purchase', 'have', 'in stock', 'stock', 'available', 
 const QUANTITY = /(^|[^a-z0-9])\d+(\.\d+)?\s*(m|mtr|mtrs|metres?|meters?|ft|feet|kg|kgs|g|grams?|l|ltr|litres?|liters?|pcs|pieces?|nos|packets?|boxe?s?|rolls?|bags?|sheets?)([^a-z0-9]|$)/i;
 /** Words that say "I need someone to do work". */
 const JOB_WORDS = ['repair', 'fix', 'fixing', 'leak', 'leaking', 'not working', 'broken', 'install', 'installation', 'service',
-  'burnt', 'burned', 'burning', 'trip', 'tripping', 'sparking', 'shock', 'blocked', 'not cooling', 'replace', 'fitting', 'aaguthu', 'pochu',
+  'burnt', 'burned', 'burning', 'dripping', 'drip', 'overflow', 'overflowing', 'jammed', 'stuck', 'trip', 'tripping', 'sparking', 'shock', 'blocked', 'not cooling', 'replace', 'fitting', 'aaguthu', 'pochu',
   'work', 'worker', 'plumber', 'electrician', 'carpenter', 'painter', 'mechanic', 'odala', 'eriyala', 'velai', 'ரிப்பேர்', 'பழுது',
   'சரி செய்', 'வேலை'];
 

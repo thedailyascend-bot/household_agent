@@ -209,3 +209,44 @@ test('a member asks for a change only the team makes: it is written down; the ph
   await text(c, 'no leave it'); assert.match(await said(c), /stopped that/);
   await tap(c, 'menu:register'); await text(c, 'need plumber in padi'); assert.equal((await reqs(c)).length, 1);
 });
+
+test('found on the live site (no AI there): a closed job, a house to sell, "leave it", and questions the menu used to answer', async () => {
+  const c = await person('Live One');
+  await text(c, 'pipe leak need plumber in ambattur ot today');
+  const w = (await alertsOf((await reqs(c)).at(-1).id))[0];
+  await q("update alerts set response = 'declined' where response is null and id <> $1", [w.id]); // jobs left over from the tests above
+  await text(w.phone, 'what is the work?');
+  assert.match(await said(w.phone), /waiting for your answer: Plumber[^]*pipe leak/);
+  await text(c, 'still waiting'); assert.match(await said(c), /still checking/i);
+  await text(c, 'too slow'); assert.match(await said(c), /still checking/i, 'the second time too, never the list of choices');
+  await text(c, 'cancel everything');
+  await text(w.phone, 'yes available');
+  assert.match(await said(w.phone), /closed now/);
+
+  const h = await person('Live House');
+  await text(h, 'house for rent in padi 2bhk under 15000');
+  await text(h, 'okay i have own house in padi. i need to sell it, can list that here');
+  assert.match(await said(h), /list a property/i);
+  await text(h, 'no leave it'); assert.match(await said(h), /^Okay/);
+  await text(h, '👍'); assert.match(await said(h), /^Okay/);
+  await text(h, 'i want my money back'); assert.match(await said(h), /You never pay us/);
+  await text(h, 'who can see my details'); assert.match(await said(h), /Only the person you are matched with/);
+  await text(h, 'who is the owner of this'); assert.match(await said(h), /We are Household Agent/);
+  await text(phones.get('Lakshmi')!, 'i want more customers'); assert.match(await said(phones.get('Lakshmi')!), /every request near you/);
+});
+
+test('"tap dripping" is a job, and "worker or item?" is never asked three times', async () => {
+  const c = await person('Drip');
+  await text(c, 'bathroom tap is dripping whole night'); await text(c, 'ambattur ot');
+  assert.equal((await reqs(c)).at(-1)?.slug, 'plumber');
+  const d = await person('Kind');
+  await text(d, 'need a new tap');
+  assert.match(await said(d), /work, or an item/);
+  await text(d, 'ambattur ot');
+  assert.doesNotMatch(await said(d), /work, or an item/);
+});
+
+test('test phones added at the same moment each get their own number', async () => {
+  const p = await Promise.all(Array.from({ length: 6 }, (_, i) => person(`Same ${i}`, false)));
+  assert.equal(new Set(p).size, 6);
+});

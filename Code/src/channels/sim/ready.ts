@@ -1,6 +1,7 @@
 // Simulator: ready-made people. A new test phone can be a worker, shop, broker or house owner who is
 // already verified, placed in a chosen area, so a demo does not need the whole joining flow and a manual
 // approval every time. Simulated phones only; marked in the legal log as made in the simulator.
+import { randomUUID } from 'node:crypto';
 import { audit } from '../../audit.js';
 import { clock } from '../../clock.js';
 import { getDb } from '../../db/index.js';
@@ -29,6 +30,18 @@ export async function nextSimPhone(): Promise<string> {
   return `9190000${String(Number(r.rows[0].n) + 1).padStart(5, '0')}`;
 }
 
+/** Adds a phone under the next free number. Two added at the same moment never share one (seen live: three test chats
+ *  ran into each other on one number). */
+export async function newSimContact(name: string): Promise<Contact> {
+  for (let i = 0; i < 12; i++) {
+    const phone = await nextSimPhone();
+    const mine = await (await getDb()).query('insert into contacts (phone, ref, channel, display_name, created_at) values ($1, $2, $3, $4, $5) on conflict (phone) do nothing returning phone',
+      [phone, `c_${randomUUID().slice(0, 12)}`, 'sim', name, clock.now()]);
+    if (mine.rows.length) return upsertContact(phone, 'sim', name);
+  }
+  throw new Error('Could not add a test phone just now. Please try again.');
+}
+
 export interface ReadyInput { name: string; as: ReadyAs; category?: string; place?: string; business?: string; jobs?: string }
 
 /** null if fine, else why not. */
@@ -49,9 +62,7 @@ export async function checkReady(x: ReadyInput): Promise<string | null> {
  * A member arrives verified: privacy notice agreed, details filled in, approved, and told so in the chat.
  */
 export async function addReadyPerson(x: ReadyInput): Promise<Contact & { memberRef?: string }> {
-  const phone = await nextSimPhone();
-  const label = x.as === 'shop' && x.business ? x.business : x.name;
-  const contact = await upsertContact(phone, 'sim', label);
+  const contact = await newSimContact(x.as === 'shop' && x.business ? x.business : x.name), phone = contact.phone;
   if (x.as === 'customer') return contact;
 
   const role = x.as as Role;

@@ -5,6 +5,17 @@ import { config } from './config.js';
 export type Lang = 'en' | 'ta';
 
 const en = {
+  av_closed: 'That request is closed now: the customer chose someone else or does not need it any more. Nothing to do from your side. We will ask you for the next one near you.',
+  wn_waiting: 'This request is waiting for your answer: {category} near {area}.\n"{what}"\n\nWhen the customer chooses you, you get their number and location here, and you agree the price with them directly. Are you available?',
+  wn_yes: 'Available',
+  wn_no: 'Not now',
+  wn_job: 'Your job now: {category}, {area}: "{what}".\nCustomer: {customer} {phone}\nTheir location is in our message above. If they do not pick up, try once more or send them a WhatsApp message. If you will be late or cannot go, tell us here.',
+  cl_money: 'You never pay us: you pay the worker or shop directly, so we hold no money of yours. If something went wrong with someone you found here, write to our team and a person will look at it.',
+  cl_data: 'The people we ask see only the work, the area and the time. Only the person you are matched with gets your number. We ask members for an ID photo, so customers can trust who comes, and we never store an Aadhaar number.',
+  cl_who: 'We are {agent}, a local service for {area}. We find ID-verified workers, shops and houses near you, free for customers. To talk to a person in our team, tap Support.',
+  cl_more_work: 'We send you every request near you that fits your work, as soon as it comes. To be chosen more often: keep a clear photo on your profile, answer quickly, and do each job well, because good ratings put you higher.',
+  cl_shop_join: 'Yes, your shop can join. You send the shop name, the area and an ID photo, and our team checks it. Then we ask you whenever someone near you needs what you sell.',
+  cl_btn_join: 'Join as a member',
   hs_ok: 'Okay. If that suits you, nothing more to do: {name} stays booked. If it is too late for you, we can find someone sooner.',
   sup_more: 'Added to your message. Our team will reply here.',
   av_already: 'Yes, you are noted as available for {category} in {area}. The customer is choosing now, and we will message you here if they pick you.',
@@ -810,6 +821,17 @@ const en = {
 };
 
 const ta: Record<keyof typeof en, string> = {
+  av_closed: 'அந்தக் கோரிக்கை இப்போது முடிந்துவிட்டது: வாடிக்கையாளர் வேறொருவரைத் தேர்ந்தெடுத்தார் அல்லது அது இனி தேவையில்லை. நீங்கள் எதுவும் செய்ய வேண்டாம். அடுத்த வேலைக்கு உங்களிடம் கேட்போம்.',
+  wn_waiting: 'இந்தக் கோரிக்கை உங்கள் பதிலுக்காகக் காத்திருக்கிறது: {category}, {area}.\n"{what}"\n\nவாடிக்கையாளர் உங்களைத் தேர்ந்தெடுத்தால் அவர்கள் எண்ணும் இடமும் இங்கே வரும்; விலையை அவர்களிடம் நேரடியாகப் பேசிக்கொள்ளலாம். நீங்கள் தயாரா?',
+  wn_yes: 'தயார்',
+  wn_no: 'இப்போது இல்லை',
+  wn_job: 'உங்கள் வேலை: {category}, {area}: "{what}".\nவாடிக்கையாளர்: {customer} {phone}\nஅவர்கள் இடம் மேலே உள்ள செய்தியில் உள்ளது. எடுக்கவில்லை என்றால் மீண்டும் அழையுங்கள் அல்லது வாட்ஸ்அப்பில் எழுதுங்கள். தாமதமானால் அல்லது போக முடியாவிட்டால் இங்கே சொல்லுங்கள்.',
+  cl_money: 'நீங்கள் எங்களுக்குப் பணம் தருவதில்லை: வேலையாள் அல்லது கடைக்கு நேரடியாகத் தருகிறீர்கள், எனவே உங்கள் பணம் எதுவும் எங்களிடம் இல்லை. இங்கே கிடைத்த ஒருவரிடம் பிரச்சனை என்றால் எங்கள் குழுவுக்கு எழுதுங்கள், ஒருவர் பார்ப்பார்.',
+  cl_data: 'நாங்கள் கேட்கும் நபர்கள் வேலை, பகுதி, நேரம் மட்டுமே பார்ப்பார்கள். உங்களுக்கு ஏற்பாடு செய்யப்பட்ட நபருக்கு மட்டுமே உங்கள் எண் கிடைக்கும். வருபவரை நம்ப உறுப்பினர்களிடம் அடையாளப் படம் கேட்கிறோம்; ஆதார் எண்ணைச் சேமிப்பதில்லை.',
+  cl_who: 'நாங்கள் {agent}, {area} பகுதிக்கான சேவை. அடையாளம் சரிபார்க்கப்பட்ட வேலையாட்கள், கடைகள், வீடுகளை அருகில் கண்டுபிடித்துத் தருகிறோம்; வாடிக்கையாளர்களுக்கு இலவசம். எங்கள் குழுவிடம் பேச உதவிக் குழு என்பதைத் தட்டுங்கள்.',
+  cl_more_work: 'உங்கள் வேலைக்குப் பொருந்தும் அருகிலுள்ள ஒவ்வொரு கோரிக்கையையும் உடனே அனுப்புகிறோம். அதிகம் தேர்ந்தெடுக்கப்பட: தெளிவான படம் வைத்திருங்கள், விரைவாகப் பதிலளியுங்கள், வேலையை நன்றாகச் செய்யுங்கள்; நல்ல மதிப்பீடு உங்களை மேலே கொண்டுவரும்.',
+  cl_shop_join: 'ஆம், உங்கள் கடை சேரலாம். கடைப் பெயர், பகுதி, அடையாளப் படம் அனுப்புங்கள்; எங்கள் குழு சரிபார்க்கும். பிறகு அருகில் யாருக்காவது உங்கள் பொருள் தேவைப்படும்போது உங்களிடம் கேட்போம்.',
+  cl_btn_join: 'உறுப்பினராக சேர',
   hs_ok: 'சரி. அது உங்களுக்குச் சரியென்றால் வேறு எதுவும் செய்ய வேண்டாம்: {name} அவர்களே வருவார். தாமதம் என்றால், விரைவில் வரக்கூடிய வேறொருவரைப் பார்க்கிறோம்.',
   sup_more: 'உங்கள் செய்தியில் சேர்த்துவிட்டோம். எங்கள் குழு இங்கே பதிலளிக்கும்.',
   av_already: 'ஆம், {area}, {category} வேலைக்கு நீங்கள் தயார் என்று குறித்துள்ளோம். வாடிக்கையாளர் இப்போது தேர்வு செய்கிறார், உங்களைத் தேர்ந்தெடுத்தால் இங்கே செய்தி வரும்.',

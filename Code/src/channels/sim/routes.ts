@@ -13,7 +13,7 @@ import { skipAndRun } from '../../jobs/queue.js';
 import { getContact, upsertContact } from '../../messaging/contacts.js';
 import { handleInbound } from '../../messaging/inbox.js';
 import { normalizePhone, type InboundContent } from '../../messaging/types.js';
-import { addReadyPerson, checkReady, nextSimPhone, readyOptions, type ReadyInput } from './ready.js';
+import { addReadyPerson, checkReady, newSimContact, readyOptions, type ReadyInput } from './ready.js';
 import { fromRoot } from '../../paths.js';
 
 const page = fromRoot('public', 'sim.html');
@@ -94,7 +94,8 @@ export function simRouter(): Router {
       const existing = await getContact(phone);
       if (existing?.channel === 'whatsapp') { res.status(409).json({ error: 'That number is a real WhatsApp phone' }); return; }
     } else {
-      phone = await nextSimPhone();
+      res.json(await newSimContact(name));
+      return;
     }
     res.json(await upsertContact(phone, 'sim', name));
   });

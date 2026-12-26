@@ -21,6 +21,8 @@ const BUY = /\b(buy|buying|purchase|for sale|on sale|vaang\w*|vang\w*|kirayam)\b
 const RENT_OUT = /\b(rent out|renting out|let out|lease out|lease (?:my|our)|give (it |my \w+ )?(on|for) rent|tenant (wanted|needed)|vaadagaiku vida\w*|vadagaiku vida\w*|vaadagaiku vidu\w*)\b|வாடகைக்கு விட/i;
 const SELL = /\b(sell|selling|sale of my|vikka\w*|vikkanum|virk\w*)\b|விற்க|விற்கணும்|விற்க வேண்டும்/i;
 const MINE = /\b(my|our|en|enga|engaloda|ennoda)\b|என்|எங்கள்|எங்க/i;
+/** "i have own house in padi, need to sell it": theirs, without "my" (seen live: taken as another search). */
+const OWNS = /\b(i|we) (have|own|got|want to sell|need to sell|wish to sell|am selling|are selling)\b|\bown (house|flat|home|plot|land|property|villa|apartment)\b/i;
 const NOUN = /\b(property|properties|house|houses|flat|flats|apartment|apartments|villa|plot|plots|land|site|veedu|veedu\w*|vidu|bhk|portion|office space|shop space|godown|warehouse|manai)\b|வீடு|வீட்டை|மனை|நிலம்|சொத்து|ஃப்ளாட்|ஃபிளாட்/i;
 // "buy house paint", "house wiring": a job or an item, not property (unless rent or BHK is said)
 const JOBBY = /\b(paint|painting|painter|wiring|wire|clean\w*|repair\w*|service|servicing|leak\w*|pipe|pipes|plumb\w*|electric\w*|switch|fan|ac|carpent\w*|door|window|tap|medicine|tablet)\b/i;
@@ -41,7 +43,7 @@ export function readPropertyText(text: string): PropertyRead | null {
   const s = ` ${text.trim()} `;
   if (s.length > 400) return null;
   const rentOut = RENT_OUT.test(s);
-  const sell = SELL.test(s) && MINE.test(s);
+  const sell = SELL.test(s) && (MINE.test(s) || OWNS.test(s));
   const rent = RENT.test(s);
   const buy = BUY.test(s);
   const noun = NOUN.test(s);

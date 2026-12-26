@@ -247,8 +247,8 @@ async function fromText(ctx: Ctx, text: string, only?: Module): Promise<boolean>
 }
 
 /** "Worker or item?" for words that fit both ("need a new tap"): one free tap instead of an AI call. */
-async function askKind(ctx: Ctx, text: string): Promise<boolean> {
-  await ctx.setState('service', 'kind', { text });
+async function askKind(ctx: Ctx, text: string, asked = false): Promise<boolean> {
+  await ctx.setState('service', 'kind', { text, asked });
   await ctx.reply({ kind: 'buttons', text: ctx.t('pick_kind'), buttons: [
     { id: 'svc:kind:service', title: ctx.t('kind_worker') }, { id: 'svc:kind:shop', title: ctx.t('kind_item') },
   ] });
@@ -280,8 +280,11 @@ async function handle(ctx: Ctx): Promise<void> {
       if (!id.startsWith('svc:shopcat:')) return askShopType(ctx, d);
       return next(ctx, { ...d, module: 'shop', categoryId: Number(id.slice(12)) });
     case 'kind': {
-      if (text) { if (await fromText(ctx, text)) return; return void (await askKind(ctx, `${d.text ?? ''} ${text}`.trim())); } // typed instead of tapping
-      const only = id === 'svc:kind:shop' ? 'shop' : id === 'svc:kind:service' ? 'service' : undefined;
+      if (text && (await fromText(ctx, text))) return; // typed instead of tapping
+      if (text) d.text = `${d.text ?? ''} ${text}`.trim();
+      if (text && !(ctx.state.data as { asked?: boolean }).asked && !findPlace(text) && !specificWhen(text)) return void (await askKind(ctx, d.text!, true));
+      // an area or a time as the answer, or a second answer that is not a tap: they want someone to come. Never asked a third time.
+      const only = text ? 'service' : id === 'svc:kind:shop' ? 'shop' : id === 'svc:kind:service' ? 'service' : undefined;
       if (!only || !d.text) return askWhat(ctx);
       // the words usually already name both options: only ask the AI reader if they do not
       const u = (await keywordUnderstander.understand(d.text, only)) ?? (await understander().understand(d.text, only, ctx.contact.ref));
