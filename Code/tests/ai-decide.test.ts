@@ -316,6 +316,15 @@ test('a first message that asks AND needs: the need is kept even when the AI onl
   assert.equal(r.length, 1); assert.equal(r[0].location_name, 'Ambattur OT');
 });
 
+test('a new house owner asks how to list: answered first, and after I agree the way to join is there', async () => {
+  const p = (await (await post('/sim/api/phones', { name: 'Owner New' })).json()).phone as string;
+  first = { kind: 'answered', reply: 'You can list your house for rent here.' };
+  await say(p, 'i have own house, want to give it for rent, how');
+  first = null;
+  await tap(p, 'consent:yes:en');
+  assert.match(JSON.stringify((await q<any>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [p]))[0].body), /prop:join:owner/);
+});
+
 test('AI fails on the first words: the notice alone, as before', async () => {
   const p = await newcomer('First no AI');
   await say(p, 'pipe leak, need plumber today');

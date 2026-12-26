@@ -17,6 +17,7 @@ import { outsideArea } from '../services/outside.js';
 import { findPlace } from '../services/places.js';
 import { keywordUnderstander, notOffered } from '../services/understand.js';
 import { LIMITS } from '../messaging/validate.js';
+import { readPropertyText } from '../property/readText.js';
 import { aiFirst } from '../services/ai.js';
 import { siteBase } from '../website/siteBase.js';
 import { firstLook } from '../conversation/firstLook.js';
@@ -81,6 +82,8 @@ function agreesInside(text: string): boolean {
 
 /** A question with a real need in it ("DOOR HINGE BROKEN IN AMBATTUR, CAN YOU DO IT OR NOT??"): the need is kept for after "I agree". */
 async function hasNeed(text: string): Promise<boolean> {
+  const home = readPropertyText(text)?.want; // "i have own house, want to give it for rent, how": carried on after they agree
+  if (home === 'rent_out' || home === 'sell') return true;
   return /\b(need|want|broken|leak\w*|not working|not cooling|repair|urgent\w*|fix|venum|vendum|send)\b|வேண்டும்|வேணும்|ஓடவில்லை|உடைந்/i.test(text)
     && !!findPlace(text) && !!(await keywordUnderstander.understand(text));
 }
