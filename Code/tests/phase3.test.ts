@@ -201,7 +201,7 @@ test('silence: next 3 every 3 minutes, at most 3 rounds, then an honest answer a
   const all = await alertsOf(r.id);
   assert.equal(all.length, 9);
   assert.deepEqual([...new Set(all.map((x) => x.round))], [1, 2, 3]);
-  assert.match(bodyText(await lastOut(p)), /nobody near you is free/);
+  assert.match(bodyText(await lastOut(p)), /Nobody near you is free/);
   const d = await q<any>("select * from demand_log where reason = 'no_response'");
   assert.equal(d.length, 1);
   assert.equal(d[0].area, 'Mogappair');

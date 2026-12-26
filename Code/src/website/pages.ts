@@ -97,8 +97,8 @@ const privacy = () => layout('/privacy', 'Privacy policy', `
 and your rights under India's Digital Personal Data Protection Act, 2023. You see a short version in the chat before anything else. Until you tap "I agree" we keep only your number and messages,
 deleted after ${RETENTION.unconsentedDays} days if you never answer.</p>
 <h2>What we keep</h2>
-<ul><li>Everyone: your phone number, your messages, and any location you share.</li>
-<li>Members (workers, shops, brokers, house owners): also your name, year of birth, ID photo and selfie, your trade or shop details, listings and photos you send, and what you write to our support team. Workers and shops: customers see your name, profile photo, stars, number of jobs, years of experience and the line about what you do best.</li>
+<ul><li>Everyone: your phone number, your messages (also what you write to our support team), and any location you share.</li>
+<li>Members (workers, shops, brokers, house owners): also your name, year of birth, ID photo and selfie, your trade or shop details, and listings and photos you send. Workers and shops: customers see your name, profile photo, stars, number of jobs, years of experience and the line about what you do best.</li>
 <li>Job seekers: also the jobs you want, your experience and the line about you. Approved companies looking for those jobs nearby see your name, photo, jobs, experience and area (never your exact place); your phone number goes to a company only when you say yes to it, and you are told each time your profile is sent to a new company.</li>
 <li>Companies that hire: also the company name, the company certificates you send (kept privately, seen only by our team) and the office location.</li>
 <li>Ratings and reports about members, and the member's score.</li>

@@ -1,12 +1,12 @@
-// SUPPORT: a member (worker, shop, broker, house owner...) writes to the team, and a person answers from the
-// dashboard's "Worker support" window. While it is open here, their words go to the team, not to the AI; only
+// SUPPORT: anyone writes to the team, and a person answers from the dashboard: members (worker, shop, broker,
+// house owner...) in its "Worker support" window, customers in "Customer support". While it is open here, their words go to the team, not to the AI; only
 // something said about a job they took ("I can't come", "30 minutes") still reaches the customer at once.
 import { alertAdmins } from '../admin/alerts.js';
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
 import { registerAction } from '../conversation/actions.js';
-import { joinOrMenu, norm, registerChoice, registerCommand, registerFlow, route, type Ctx } from '../conversation/router.js';
+import { norm, registerChoice, registerCommand, registerFlow, route, type Ctx } from '../conversation/router.js';
 import { jobWords } from '../flows/workerSays.js';
 import { t, type Lang } from '../i18n.js';
 import { send, type SendStatus } from '../messaging/outbox.js';
@@ -15,16 +15,15 @@ import { templateMessage } from '../messaging/templates.js';
 /** Quiet for this long: their next message is an ordinary one again (the team's answer opens it once more). */
 const OPEN_MS = 6 * 3600_000;
 
-async function isMember(phone: string): Promise<boolean> {
+export async function isMember(phone: string): Promise<boolean> {
   return (await (await getDb()).query('select 1 from members where phone = $1 limit 1', [phone])).rows.length > 0; // joining counts: they get stuck too
 }
 
 /** words: what they already said about it, passed on so they never have to type it again. */
 export async function startSupport(ctx: Ctx, change = false, words = ''): Promise<void> {
-  if (!(await isMember(ctx.phone))) { await ctx.clearState(); return ctx.reply(joinOrMenu(ctx.lang, ctx.t('sup_none'))); }
   await ctx.setState('support', 'talk', { at: clock.now().getTime() });
   if (words) await fromMember(ctx.phone, words, false);
-  await ctx.reply({ kind: 'buttons', text: ctx.t(change ? 'sup_start_change' : words ? 'sup_got' : 'sup_start'), buttons: [{ id: 'sup:end', title: ctx.t('sup_btn_end') }] });
+  await ctx.reply({ kind: 'buttons', text: ctx.t(change ? 'sup_start_change' : words ? 'sup_got' : (await isMember(ctx.phone)) ? 'sup_start' : 'sup_start_customer'), buttons: [{ id: 'sup:end', title: ctx.t('sup_btn_end') }] });
 }
 
 /** The open chat of this person, made if there is none. */
@@ -43,7 +42,7 @@ async function fromMember(phone: string, body: string, photo: boolean): Promise<
   const msg = photo ? (await db.query<{ id: number }>("select id from messages where phone = $1 and direction = 'in' order by id desc limit 1", [phone])).rows[0]?.id : null;
   await db.query("insert into support_messages (chat_id, sender, body, message_id, created_at) values ($1, 'member', $2, $3, $4)", [chat.id, body.slice(0, 1000), msg ?? null, clock.now()]);
   await db.query('update support_chats set waiting_team = true where id = $1', [chat.id]);
-  if (!chat.waiting) await alertAdmins('support').catch(() => 0);
+  if (!chat.waiting) await alertAdmins((await isMember(phone)) ? 'support' : 'customer').catch(() => 0);
   return !chat.waiting;
 }
 
@@ -55,6 +54,8 @@ export async function noteForTeam(phone: string, body: string): Promise<void> {
 }
 /** Somebody in the team must do something here: they wrote last, or a new kind of work waits for a decision. */
 export const TRADE_WAITING_SQL = (phone: string) => `exists (select 1 from member_trades w join members wm on wm.id = w.member_id where wm.phone = ${phone} and w.status = 'pending')`;
+/** A member's chat belongs to Worker support, everyone else's to Customer support. */
+export const MEMBER_SQL = (phone: string) => `exists (select 1 from members sm where sm.phone = ${phone})`;
 export const WAITING_SQL = (s: string) => `(${s}.status = 'open' and (${s}.waiting_team or ${TRADE_WAITING_SQL(`${s}.phone`)}))`;
 
 registerFlow('support', {
@@ -80,17 +81,17 @@ registerChoice('sup:', async (ctx, id) => {
   await ctx.reply({ kind: 'buttons', text: ctx.t('sup_ended'), buttons: [{ id: 'nav:menu', title: ctx.t('btn_menu') }] });
 });
 
-const WORDS = new Set(['support', 'contact support', 'worker support', 'talk to team', 'talk to your team', 'talk to support', 'contact team', 'உதவி குழு', 'குழுவிடம் பேசு']);
-const HUMAN = /\b(talk|speak|chat|contact|connect|pesa\w*|pesan\w*)\b.{0,25}\b(team|support|human|real person|staff|office|admin|manager|customer care)\b|\b(team|support|human|office|admin|manager|customer care)\b.{0,15}\b(pesa\w*|pesan\w*)\b|குழுவிடம்.{0,10}பேச/i;
+const WORDS = new Set(['support', 'contact support', 'worker support', 'customer support', 'customer care', 'customer service', 'helpline', 'help line', 'talk to team', 'talk to your team', 'talk to support', 'contact team', 'உதவி குழு', 'குழுவிடம் பேசு']);
+const HUMAN = /\b(talk|speak|chat|contact|connect|pesa\w*|pesan\w*)\b.{0,25}\b(team|support|human|real person|staff|office|admin|manager|customer (care|support|service))\b|\b(team|support|human|office|admin|manager|customer care)\b.{0,15}\b(pesa\w*|pesan\w*)\b|குழுவிடம்.{0,10}பேச/i;
 /** "i want to talk to your team" says nothing more; "the customer did not pay me" is the message itself. */
 const saysMore = (x: string) => x.replace(HUMAN, ' ').replace(/\b(i|we|want|need|to|please|can|could|you|your|the|a|with|someone|me|my|in|is|there|any|how|do|sir|madam|now)\b/gi, ' ').split(/[^\p{L}\p{M}]+/u).filter(Boolean).length >= 2;
 registerCommand((x) => WORDS.has(norm(x)), (ctx) => startSupport(ctx));
 registerAction({
   name: 'talk_to_team',
-  about: 'Members: write to a person in our team: a question about their account, payment or jobs, a problem with the app, a customer who did not pay or was not at home, or a change only the team can make (name, kind of work, phone number).',
+  about: 'Write to a person in our team, when they ask for a person or have a question or problem this chat cannot solve. What went wrong with a worker or shop they booked is "complain", unless they ask for a person. Members also: their account, payment or jobs, a customer who did not pay or was not at home, or a change only the team can make (name, kind of work, phone number).',
   rule: (x) => HUMAN.test(x),
   order: 33,
-  plan: async (ctx) => ((await isMember(ctx.phone)) ? { arg: '' } : null),
+  plan: async () => ({ arg: '' }),
   run: (ctx) => startSupport(ctx, false, ctx.inbound.kind === 'text' && saysMore(ctx.text) ? ctx.text.trim() : ''),
 });
 
@@ -103,11 +104,12 @@ async function listen(phone: string): Promise<void> {
      where conversation_state.flow is null or conversation_state.flow = 'support'`, [phone, JSON.stringify({ at: clock.now().getTime() }), clock.now()]);
 }
 
-/** The team writes to a member. What was not delivered is not kept as said. */
-export async function teamReply(phone: string, admin: string, text: string): Promise<SendStatus | 'not_member'> {
+/** The team writes to a member or a customer. What was not delivered is not kept as said. */
+export async function teamReply(phone: string, admin: string, text: string): Promise<SendStatus | 'unknown'> {
   const db = await getDb();
-  if (!(await isMember(phone))) return 'not_member';
-  const c = (await db.query<{ ref: string; lang: Lang }>('select ref, lang from contacts where phone = $1', [phone])).rows[0]!;
+  // someone who never agreed to the privacy notice is not written to
+  const c = (await db.query<{ ref: string; lang: Lang }>(`select ref, lang from contacts where phone = $1 and (consent_version is not null or ${MEMBER_SQL('$1')})`, [phone])).rows[0];
+  if (!c) return 'unknown';
   text = text.replace(/\s+/g, ' ').trim(); // Meta: a template's words are one line
   const status = await send(phone, templateMessage('support_reply', c.lang, [text], ['sup:start']), { aboutRef: c.ref });
   if (status !== 'sent') return status;

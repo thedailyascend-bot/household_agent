@@ -139,7 +139,7 @@ export function registerSureText(h: (ctx: Ctx) => Promise<boolean>, order = 50):
 let notOfferedReply: ((ctx: Ctx, thing: string) => Promise<void>) | undefined;
 export function setNotOffered(h: typeof notOfferedReply): void { notOfferedReply = h; }
 /** "How much does it cost?", "is it safe?": questions about the service itself, for the guide, not requests. */
-const INFO_QUESTION = /\b(how much|cost|costs|price|fee|fees|charge|charges|(?<!\b(?:whenever|when|once|if|you|u|he|she|they|anyone|someone|worker|person|become|becomes|gets?) )free|pay|paid|commission|safe|trust|why|how does|how do|how to|how long|what is|evlo|evvalavu|kaasu|panam)\b|எவ்வளவு|கட்டணம்|இலவசம்|பாதுகாப்பு/i;
+const INFO_QUESTION = /\b(how much|cost|costs|price|fee|fees|charge|charges|(?<!\b(?:whenever|when|once|if|you|u|he|she|they|anyone|someone|worker|person|become|becomes|gets?) )free|pay|paid|commission|safe|trust|why|how does|how do|how to|what is|evlo|evvalavu|kaasu|panam)\b|எவ்வளவு|கட்டணம்|இலவசம்|பாதுகாப்பு/i;
 /** The last resort for words nobody could use: a question that helps, never "I did not understand" (clarify.ts). */
 let clarifier: ((ctx: Ctx) => Promise<void>) | undefined;
 export function setClarifier(h: typeof clarifier): void { clarifier = h; }
@@ -185,6 +185,7 @@ function menuMessage(lang: Lang, prefix?: string, body?: string, member = false)
         row('menu:jobs', 'menu_jobs', 'menu_jobs_desc'),
         ...(member ? [row('menu:profile', 'menu_profile', 'menu_profile_desc')] : []),
         row('menu:register', 'menu_register', 'menu_register_desc'),
+        row('sup:start', 'menu_support', 'menu_support_desc'),
         row(lang === 'en' ? 'lang:ta' : 'lang:en', 'menu_lang', 'menu_lang_desc'),
       ],
     }],

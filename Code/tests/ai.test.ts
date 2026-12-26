@@ -331,7 +331,7 @@ test('a service we do not offer gets a plain answer, no AI', async () => {
   const p = await customer('Washer');
   const n = sent.length;
   await text(p, 'washing machine repair');
-  assert.match((await lastOut(p)).body.text, /we do not have washing machine repair yet/);
+  assert.match((await lastOut(p)).body.text, /We do not have washing machine repair yet/);
   await text(p, 'pest control venum');
   assert.match((await lastOut(p)).body.text, /pest control/);
   assert.equal(sent.length, n);

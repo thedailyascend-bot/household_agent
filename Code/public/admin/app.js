@@ -5,6 +5,7 @@ export const PAGES = [
   { id: 'overview', label: 'Home' },
   { id: 'chats', label: 'Chats', help: 'Everyone who has written to the agent. Opening a person is recorded in the legal log.' },
   { id: 'support', label: 'Worker support', help: 'Workers, shops and other members who wrote to the team. Answer them here and change the details they ask for. Opening a person is recorded in the legal log.' },
+  { id: 'customer-support', label: 'Customer support', help: 'Customers who wrote to the team. Answer them here; their last requests are under the chat. Opening a person is recorded in the legal log.' },
   { id: 'requests', label: 'Requests', help: 'Every customer request: who was asked, who said yes, who got the job. Unanswered ones show where to recruit.' },
   { id: 'shops', label: 'Shop referrals', parent: 'requests', help: 'Item requests sent to shops and which shop had it.' },
   { id: 'members', label: 'Members', help: 'Everyone who registered, with their status. Open one to see score, safety and photos.' },
@@ -32,6 +33,7 @@ const P = {
   overview: '<path d="M2.5 7 8 2.5 13.5 7v6.5h-4v-4h-3v4h-4z"/>',
   chats: '<path d="M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z"/><path d="M5.5 6.5h5M5.5 8.5h3"/>',
   support: '<path d="M2.5 9V8a5.5 5.5 0 0 1 11 0v1"/><rect x="1.8" y="8.5" width="2.8" height="4" rx="1.2"/><rect x="11.4" y="8.5" width="2.8" height="4" rx="1.2"/><path d="M12.8 12.5c0 1.2-1.4 1.8-3.3 1.8"/>',
+  'customer-support': '<path d="M2.5 3h11v8H7.3l-3 2.5V11H2.5z"/><path d="M6.4 5.9a1.6 1.6 0 1 1 2.3 1.5c-.5.2-.7.5-.7.9M8 9.6v.1"/>',
   verification: '<path d="M8 1.8 13 4v3.6c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V4z"/><path d="m5.8 8 1.6 1.6L10.4 6.5"/>',
   members: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.8 13.5c.4-2.4 2.1-3.8 4.2-3.8s3.8 1.4 4.2 3.8"/><path d="M10.5 3.2a2.5 2.5 0 0 1 0 4.8M12 9.9c1.2.5 2 1.7 2.2 3.6"/>',
   requests: '<rect x="2.5" y="2" width="11" height="12" rx="2"/><path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3"/>',
@@ -575,6 +577,7 @@ async function updateCounts() {
   set('safety', o.reviews.open_reports + o.reviews.open_appeals, overdue ? 'alert' : 'attn');
   set('requests', o.requests.open);
   set('support', o.support, 'attn');
+  set('customer-support', o.customerSupport, 'attn');
   set('timers', o.jobs.failed, 'alert');
   syncSubs();
 }

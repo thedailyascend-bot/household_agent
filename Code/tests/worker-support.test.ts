@@ -97,9 +97,39 @@ test('a worker adds experience and skills in chat; the customer reads them, befo
 test('someone else cannot change this profile, and a customer has none', async () => {
   const id = (await row(phones.get('Ravi Kumar')!)).id, c = await person('Not A Member');
   await tap(c, `prof:exp:${id}`); assert.match(await said(c), /for members/);
-  await text(c, 'support'); assert.match(await said(c), /for members/);
   assert.equal((await row(phones.get('Ravi Kumar')!)).experience_years, 8);
-  assert.equal((await fetch(`${base}/admin/api/support/${c}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"text":"hello"}' })).status, 409);
+});
+
+test('customer support: a customer writes, it is in its own window, the answer comes back, and done means the chat as usual', async () => {
+  const c = await person('Asks Support'), w = phones.get('Ravi Kumar')!;
+  await text(c, 'pipe leak need plumber today in ambattur ot');
+  await tap(c, 'sup:start'); assert.match(await said(c), /write to a person in our team here[\s\S]*That is all/);
+  await text(c, 'i was charged twice, please call me'); assert.match(await said(c), /our team has your message/);
+  const customers = await get('/admin/api/support?who=customers'), members = await get('/admin/api/support');
+  assert.equal(customers[0].phone, c); assert.equal(customers[0].waiting, true); assert.equal(customers[0].name, 'Asks Support'); assert.equal(customers[0].category, 'Plumber');
+  assert.ok(!members.some((x: any) => x.phone === c), 'not among the workers'); assert.ok(!customers.some((x: any) => x.phone === w), 'no worker among the customers');
+  const o = await get('/admin/api/overview'); assert.deepEqual([o.customerSupport, o.support], [1, 0]);
+  const n = await get('/admin/api/notifications'); assert.equal(n.customers[0].phone, c); assert.equal(n.support.length, 0); assert.equal(n.waiting.customers, 1);
+  const d = await get(`/admin/api/support/${c}`); assert.deepEqual(d.members, []); assert.equal(d.requests[0].category, 'Plumber');
+  assert.equal((await post(`/admin/api/support/${c}/reply`, { text: 'Sorry, we are checking it.' })).status, 200);
+  assert.match(await said(c), /Message from our team: Sorry, we are checking it\./);
+  assert.equal((await get('/admin/api/overview')).customerSupport, 0);
+  await text(c, 'ok thanks');
+  assert.deepEqual(await chatOf(c), ['member: i was charged twice, please call me', 'team: Sorry, we are checking it.', 'member: ok thanks']);
+  assert.equal((await post(`/admin/api/support/${c}/close`)).status, 200);
+  await text(c, 'menu'); assert.equal((await last(c)).kind, 'list');
+  assert.ok((await last(c)).sections[0].rows.some((r: any) => r.id === 'sup:start'), 'Support is in the menu');
+});
+
+test('customer support in words, and nobody who did not agree to the privacy notice is written to', async () => {
+  for (const words of ['support', 'customer care', 'i want to talk to customer support', 'can i speak to a human']) {
+    const c = await person(`Words ${words}`.slice(0, 30));
+    await text(c, words); assert.match(await said(c), /write to a person in our team here/, words);
+  }
+  const t = await person('Tamil Asks'); await text(t, 'TAMIL'); await text(t, 'support'); assert.match(await said(t), /எங்கள் குழுவில் ஒருவரிடம்/);
+  const never = (await (await post('/sim/api/phones', { name: 'Never Agreed' })).json()).phone;
+  assert.equal((await post(`/admin/api/support/${never}/reply`, { text: 'hello' })).status, 409);
+  assert.ok(!(await get('/admin/api/support?who=customers')).some((x: any) => x.phone === never));
 });
 
 test('support: their words go to the team, the answer comes back here, and "ok" or "hi" is just talk', async () => {

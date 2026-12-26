@@ -119,7 +119,7 @@ test('nothing at all in the neighbourhood: "no listing" as before', async () => 
   await tap(s, 'prop:go:sale'); await tap(s, 'prop:t:flat'); await tap(s, 'prop:b:2'); await text(s, '50 lakh');
   await say(s, { kind: 'location', lat: 12.9249, lng: 80.1000, name: 'Tambaram' }); // about 21 km south
   const m = (await lastOut(s)).body;
-  assert.match(m.text, /^Sorry, no listing matches yet near/);
+  assert.match(m.text, /^No listing matches yet near/);
   assert.deepEqual(ids({ body: m }), ['act:yes:property_alert:', 'prop:area', 'nav:menu']);
 });
 

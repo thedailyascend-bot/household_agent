@@ -58,7 +58,7 @@ test('simulator: "hi" gets the language buttons, then the privacy notice, then t
   await say(sim, { kind: 'choice', id: 'consent:yes:en', title: 'I agree' });
   const m = await lastOut(sim);
   assert.equal(m.kind, 'list');
-  assert.deepEqual(m.body.sections[0].rows.map((r: any) => r.id), ['menu:service', 'menu:shop', 'menu:property', 'menu:jobs', 'menu:register', 'lang:ta']);
+  assert.deepEqual(m.body.sections[0].rows.map((r: any) => r.id), ['menu:service', 'menu:shop', 'menu:property', 'menu:jobs', 'menu:register', 'sup:start', 'lang:ta']);
   assert.equal(m.status, 'sent');
 });
 
@@ -76,7 +76,7 @@ test('TAMIL switches language; unknown text gets a question that helps, never "d
   const m = (await lastOut(sim)).body;
   assert.match(m.text, /What do you need help with/);
   assert.doesNotMatch(m.text, /did not understand|Sorry/);
-  assert.equal(m.sections[0].rows.length, 5);
+  assert.equal(m.sections[0].rows.length, 6);
 });
 
 test('WhatsApp limits are enforced for every channel', async () => {

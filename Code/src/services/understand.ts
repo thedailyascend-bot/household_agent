@@ -174,7 +174,7 @@ const NOT_OFFERED: Array<[string, RegExp]> = [
   ['house shifting', /\b(packers?( and| &)? movers?|house shifting|shifting (the |my )?house|tempo|mini truck)\b/],
   ['pest control', /\b(pest( control)?|termites?|cockroach(es)?|rats?|bed ?bugs?|snakes?)\b(?! poison)|கரையான்|பாம்பு/],
   ['house cleaning', /\b((house|home|deep|sofa|bathroom|toilet|floor|office|window|kitchen|full) cleaning( work| service)?|cleaning (work|lady|service|person|staff)|cleaners?)\b|வீடு சுத்தம்/],
-  ['cooks and maids', /\b(maids?|servants?|house ?keeping|house ?keepers?|cooks? (needed|wanted|required|for|venum)|(need|want|looking for)( a| an| one| good)? cooks?|samayal ?kaar\w*|vela ?kaari|velakaari|nanny|baby ?sitters?)\b|வேலைக்காரி|சமையல்காரர்/],
+  ['cooks and maids', /\b(maids?|servants?|house ?keeping|house ?keepers?|cooks? (needed|wanted|required|for|venum)|(send|lady|home|veg)( me)?( a)?( lady| good)? cooks?|lady cooks?|(need|want|looking for)( a| an| one| good)? cooks?|samayal ?kaar\w*|vela ?kaari|velakaari|nanny|baby ?sitters?)\b|வேலைக்காரி|சமையல்காரர்/],
   ['nurses and care at home', /\b(nurses?|home nurse|care ?takers?|physio\w*|patient care)\b/],
   ['tuition and teachers', /\b(tuitions?|tutors?|home teacher|teachers?|tution)\b/],
   ['beauty, salon and massage', /\b(beauty ?(parlou?r|service)|beautician|make ?up|mehendi|mehandi|massage|spa|barber|hair ?cut|salon)\b/],

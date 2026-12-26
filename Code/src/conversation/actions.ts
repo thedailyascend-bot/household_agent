@@ -9,6 +9,7 @@ import type { TextKey } from '../i18n.js';
 import { cancelOpen, createRequest, isSettled, openRequestOf } from '../services/engine.js';
 import { oneLine, type Module, type Urgency } from '../services/understand.js';
 import { REQUESTS_PER_DAY, requestsToday } from '../ops/flood.js';
+import { notOffered } from '../services/understand.js';
 import { NO, YES } from './typedTap.js';
 import { registerChoice, registerFlow, route, runCommand, setActionHub, startTyped, type Ctx } from './router.js';
 
@@ -94,7 +95,7 @@ export async function requestLike(ctx: Ctx, r: LastRequest, change: Partial<{ la
 // ---------------------------------------------------------------- requests
 const AGAIN = /\b(request|ask|search|try|send|post|look|find|check|alert|message)(ing|ed|s)?\b.*\b(again|once more|one more time|another time)\b|^(again|retry|try again|repeat|resend|re-?request|re-?send|ask again|search again)\b|marupadi|marubadi|thirumba|innoru (thadava|thadavai|murai)|மறுபடி|மீண்டும்|திரும்ப/;
 export const CANCEL = /\b(cancel|stop)\b.*\b(request|search|searching|looking|it|this|that|order|booking)\b|\b(do not|don'?t|no) (need|want)\b.*\b(any ?more|now|it|that)\b|ரத்து/;
-const STATUS = /\b(status|any updates?|update on|what happened|where is my|where (is|r|are) (he|she|him|they|the (plumber|electrician|carpenter|painter|mechanic|worker|person|guy))|where'?s (he|she|my|the (plumber|electrician|carpenter|painter|mechanic|worker))|when (will|is) (he|she|they|the \w+) (come|coming|reach|arriv)\w*|(he|she|they|worker|\w+) (is|are) (still )?late\b.{0,12}\bwhat (to|can i|should i|shall i)|did anyone|has anyone|anyone (free|coming|available|replied)|is (someone|anyone) coming)\b|enna aachu|ennachu|என்ன ஆச்சு/;
+const STATUS = /\b(status|any updates?|update on|what happened|where is my|how (long|much time)( more)?( will| is| does)?( it| he| she| they)?( be| take| come| to come| reach| wait)?(?=\W*$)|(evlo|evalavu|evvalavu) (neram|nerum|time)|where (is|r|are) (he|she|him|they|the (plumber|electrician|carpenter|painter|mechanic|worker|person|guy))|where'?s (he|she|my|the (plumber|electrician|carpenter|painter|mechanic|worker))|when (will|is) (he|she|they|the \w+) (come|coming|reach|arriv)\w*|(he|she|they|worker|\w+) (is|are) (still )?late\b.{0,12}\bwhat (to|can i|should i|shall i)|did anyone|has anyone|anyone (free|coming|available|replied)|is (someone|anyone) coming)\b|enna aachu|ennachu|என்ன ஆச்சு/;
 
 registerAction({
   name: 'repeat_request',
@@ -160,7 +161,8 @@ export const commandAction = (name: string, word: string, about: string, applies
 const startWith = (name: string, only: 'service' | 'shop', about: string): Action => ({
   name, about, needs: 'text', order: 90, plan: async () => ({ arg: '' }),
   run: async (ctx, _arg, value) => {
-    const said = value.trim();
+    const said = value.trim(), none = notOffered(said) ?? notOffered(ctx.text);
+    if (none) return ctx.reply(ctx.t('svc_not_offered', { thing: none })); // "a lady cook": said plainly, not a list to choose from
     if (said.length >= 12 && (await startTyped(ctx, said, only))) return;
     await ctx.startFlow(only);
   },
@@ -186,7 +188,7 @@ for (const a of [
 
 // ---------------------------------------------------------------- who each action is for
 /** A member's own things (worker, shop, broker, house owner): offered only to members, and first. */
-const MEMBER_ACTIONS = new Set(['edit_profile', 'talk_to_team', 'duty_off', 'duty_on', 'my_plan', 'wallet_balance', 'top_up', 'my_score', 'profile_photo', 'appeal', 'my_week', 'my_account', 'my_listings', 'edit_listing',
+const MEMBER_ACTIONS = new Set(['edit_profile', 'duty_off', 'duty_on', 'my_plan', 'wallet_balance', 'top_up', 'my_score', 'profile_photo', 'appeal', 'my_week', 'my_account', 'my_listings', 'edit_listing',
   'find_employee', 'my_job_profile', 'job_looking']);
 /** Help as a customer (finding a worker, item or house; their requests): a member gets it only when they ask. */
 const CUSTOMER_ACTIONS = new Set(['repeat_request', 'cancel_request', 'request_status', 'change_search', 'property_alert', 'stop_property_alerts',
@@ -296,6 +298,15 @@ setActionHub({
 
 /** For a value action, plan(ctx, PROBE) asks "could this apply to this person at all?" (no value yet). */
 export const PROBE = '\u0000probe';
+
+/** Does an action for this request at once (it was already said yes to). False: it no longer applies. */
+export async function doNow(ctx: Ctx, name: string, id: string): Promise<boolean> {
+  const a = byName.get(name), p = a && (await a.plan(ctx, '', id));
+  if (!a || p?.arg !== id) return false;
+  await ctx.clearState();
+  await a.run(ctx, id, '');
+  return true;
+}
 
 // "Yes, do it" / "No" on the question, and one-tap buttons on messages (the tap is the yes).
 registerChoice('act:', async (ctx, id) => {

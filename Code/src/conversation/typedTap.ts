@@ -5,10 +5,16 @@ import type { Ctx } from './router.js';
 
 export interface Tap { id: string; title: string }
 
-export const YES = /^(yes|yes yes|yeah|yep|yup|ya|yah|yes ok|ok yes|s|ok|okay|okey|sure|please|please do|yes please|yes do it|do it|do that|go ahead|yes go ahead|fine|correct|haan|ha|aama|aamaa|aam|ama|sari|seri|seringa|saringa|sariya|podunga|pannunga|ஆமா|ஆமாம்|ஆம்|சரி|சரிங்க|பண்ணுங்க|செய்யுங்கள்)(\s+(sir|madam|anna|akka|bro|pa|please|thanks))?[\s.!,]*$/iu;
+export const YES = /^(yes|yes yes|yeah|yep|yup|ya|yah|yes ok|ok yes|s|ok|okay|okey|sure|please|pls|plz|please do|yes please|yes do it|do it|do that|go ahead|yes go ahead|fine|correct|haan|ha|aama|aamaa|aam|ama|sari|seri|seringa|saringa|sariya|podunga|pannunga|ஆமா|ஆமாம்|ஆம்|சரி|சரிங்க|பண்ணுங்க|செய்யுங்கள்)([\s,.!]+(sir|madam|anna|akka|bro|pa|please|pls|plz|thanks|yes|ok|do it|go ahead|fast|quick|quickly|soon|now|right now|immediately|asap|urgent|urgently|seekiram|sikiram|venum|வேணும்|சீக்கிரம்|உடனே))*[\s.!,]*$/iu;
 export const NO = /^(no|no no|nope|nah|not now|no thanks|no thank you|leave it|no thats fine|(no )*keep (him|her|it|them|this)|vendam|vendaam|venam|venaam|illa|illai|வேண்டாம்|இல்லை|இல்ல)(\s+(sir|madam|anna|akka|bro|pa|please|thanks))?[\s.!,]*$/iu;
 
 const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}₹ ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
+/** The last message we sent them, as it was sent. */
+export async function lastOut(phone: string): Promise<any> {
+  const b = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [phone])).rows[0]?.body;
+  return typeof b === 'string' ? JSON.parse(b) : b;
+}
 
 /** The choices in the messages sent since this person last wrote (newest first). */
 export async function shownChoices(phone: string): Promise<{ text: string; options: Tap[] }[]> {

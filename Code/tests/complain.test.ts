@@ -80,7 +80,7 @@ test('"he did not come, not picking the phone": sorry, recorded, then a typed ye
   await text(c, 'yes');
   const reply = await lastOut(c);
   assert.equal(reply.kind, 'text', 'no lists, no buttons');
-  assert.match(reply.text, /Sorry about that\. I have noted that Joseph did not come or answer/);
+  assert.match(reply.text, /Thank you for telling us\. I have noted that Joseph did not come or answer/);
   assert.match(reply.text, /Shall I find another Carpenter near Korattur for you\? Just reply yes or no\./);
   const [rep] = await q<any>('select reason, status from reports where request_id = $1', [r.id]);
   assert.equal(rep.reason, 'no_show');

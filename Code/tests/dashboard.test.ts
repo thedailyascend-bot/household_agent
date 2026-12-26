@@ -90,7 +90,7 @@ test('the bell: who is waiting for approval, and reports that need a person or a
   const db = await getDb();
   const ago = (days: number) => new Date(clock.now().getTime() - days * 86400_000);
   const none = await get('/admin/api/notifications');
-  assert.deepEqual([none.approvals, none.reports, none.waiting], [[], [], { approvals: 0, reports: 0, support: 0 }]);
+  assert.deepEqual([none.approvals, none.reports, none.waiting], [[], [], { approvals: 0, reports: 0, support: 0, customers: 0 }]);
   const member = async (n: number, role: string, status: string, name: string, business: string | null) => {
     await db.query("insert into contacts (phone, ref, channel, display_name, created_at) values ($1, $2, 'sim', $3, $4)", [`9140000000${n}`, `c_n${n}`, name, ago(1)]);
     return Number((await db.query<{ id: number }>(
@@ -110,7 +110,7 @@ test('the bell: who is waiting for approval, and reports that need a person or a
   const n = await get('/admin/api/notifications');
   assert.deepEqual(n.approvals.map((a: any) => [Number(a.id), a.role, a.name]), [[shop, 'shop', 'Devi Hardware']]);
   assert.deepEqual(n.reports.map((r: any) => [r.reason, r.status, r.name]), [['theft', 'open', 'Ravi'], ['late', 'confirmed', 'Ravi']]);
-  assert.deepEqual(n.waiting, { approvals: 1, reports: 1, support: 0 });
+  assert.deepEqual(n.waiting, { approvals: 1, reports: 1, support: 0, customers: 0 });
   assert.ok(!JSON.stringify(n).includes('9140000000'), 'no phone numbers in the list');
   assert.equal((await fetch(`${base}/admin/api/notifications`, { headers: { cookie: 'hh_session=nope' } })).status, 401);
 });

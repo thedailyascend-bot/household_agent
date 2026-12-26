@@ -70,7 +70,7 @@ async function askKind(ctx: Ctx, text: string): Promise<void> {
   await ctx.reply({ kind: 'list', text: place ? ctx.t('clr_need_in', { area: place }) : ctx.t('clr_need'), buttonLabel: ctx.t('menu_button'), sections: [{ rows: [
     row('clr:service', 'menu_service', 'menu_service_desc'), row('clr:shop', 'menu_shop', 'menu_shop_desc'),
     row('menu:property', 'menu_property', 'menu_property_desc'), row('menu:jobs', 'menu_jobs', 'menu_jobs_desc'),
-    row('menu:register', 'menu_register', 'menu_register_desc'),
+    row('menu:register', 'menu_register', 'menu_register_desc'), row('sup:start', 'menu_support', 'menu_support_desc'),
   ] }] });
 }
 

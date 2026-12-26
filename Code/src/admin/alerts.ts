@@ -8,7 +8,7 @@ import { enqueue, registerJobHandler } from '../jobs/queue.js';
 import { send } from '../messaging/outbox.js';
 import { templateMessage } from '../messaging/templates.js';
 
-export type AlertKind = 'critical' | 'appeal' | 'review' | 'overdue' | 'attention' | 'support';
+export type AlertKind = 'critical' | 'appeal' | 'review' | 'overdue' | 'attention' | 'support' | 'customer';
 
 export async function alertAdmins(kind: AlertKind, count = 1): Promise<number> {
   const db = await getDb();
@@ -19,7 +19,7 @@ export async function alertAdmins(kind: AlertKind, count = 1): Promise<number> {
     await db.query(
       `insert into contacts (phone, ref, channel, display_name, created_at) values ($1, $2, 'whatsapp', 'Admin', $3) on conflict (phone) do nothing`,
       [a.phone, `c_${randomUUID().slice(0, 12)}`, clock.now()]);
-    const label = { critical: 'critical report (review within 24 h)', appeal: 'appeal (answer within 48 h)', review: 'report to review', overdue: 'OVERDUE review', attention: 'item needing attention (see Home)', support: 'member waiting for an answer (see Worker support)' }[kind];
+    const label = { critical: 'critical report (review within 24 h)', appeal: 'appeal (answer within 48 h)', review: 'report to review', overdue: 'OVERDUE review', attention: 'item needing attention (see Home)', support: 'member waiting for an answer (see Worker support)', customer: 'customer waiting for an answer (see Customer support)' }[kind];
     if ((await send(a.phone, templateMessage('admin_alert', 'en', [String(count), label]))) === 'sent') sent++;
   }
   return sent;

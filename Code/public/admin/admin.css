@@ -1721,6 +1721,9 @@ button.try-again { margin-top: 14px; }
   .sup-chat { height: calc(100dvh - 400px); }
   .sup .chat-head { flex-wrap: wrap; }
 }
+.sup-asked h3 { margin: 0 0 8px; font-size: 14px; }
+.sup-asked ul { margin: 0; padding-left: 18px; }
+.sup-asked li { margin: 4px 0; }
 /* A worker's further kind of work, waiting for a decision */
 .sup-work { border-left: 3px solid var(--accent, #2f7d4f); margin-bottom: 12px; }
 .sup-work h3 { margin: 0 0 4px; }

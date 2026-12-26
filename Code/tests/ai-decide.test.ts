@@ -423,11 +423,11 @@ const prompt = () => asked.at(-1).messages[0].content as string;
 
 test('the AI sees the chat so far and what is collected; details add up over several messages, and the area starts it', async () => {
   const c = await person('Chat Person');
-  await say(c, 'hi, something is wrong at home', { kind: 'reply', reply: 'Sorry to hear that. What is happening?' });
-  assert.equal((await lastOut(c)).text, 'Sorry to hear that. What is happening?');
+  await say(c, 'hi, something is wrong at home', { kind: 'reply', reply: 'That sounds worrying. What is happening?' });
+  assert.equal((await lastOut(c)).text, 'That sounds worrying. What is happening?');
   assert.ok(!(await lastOut(c)).sections, 'a plain reply, no menu under it');
   await say(c, 'water drips from the bathroom ceiling', { kind: 'need', need: 'service', category: 'plumber', description: 'bathroom ceiling dripping', urgency: 'unsaid', say: 'That sounds like a pipe above.' });
-  assert.match(prompt(), /They: hi, something is wrong at home\nYou: Sorry to hear that/);
+  assert.match(prompt(), /They: hi, something is wrong at home\nYou: That sounds worrying/);
   assert.match((await lastOut(c)).text, /^That sounds like a pipe above\.\n\nWhich area are you in\?/);
   await say(c, 'is it dangerous?', { kind: 'reply', reply: 'Keep switches off near it.' });
   assert.match(prompt(), /Being set up now: a worker, \(Plumber\), for: bathroom ceiling dripping/);

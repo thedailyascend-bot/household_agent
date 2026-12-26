@@ -243,7 +243,7 @@ test('the old broker "share my details" offer is gone: an old button shares noth
   await text(s, '80 lakh');
   await text(s, 'Ambattur OT');
   const none = await lastOut(s);
-  assert.match(none.body.text, /no listing matches yet near Ambattur OT/);
+  assert.match(none.body.text, /No listing matches yet near Ambattur OT/);
   assert.deepEqual(none.body.buttons.map((b: any) => b.id), ['act:yes:property_alert:', 'prop:area', 'nav:menu']);
   assert.equal((await q("select 1 from demand_log where reason = 'no_listing'")).length, 1);
   const before = (await outs(broker.phone)).length;

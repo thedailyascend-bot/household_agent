@@ -4,8 +4,9 @@
 // this customer for a week (services/engine.ts: CHANGED_PERSON).
 import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
-import { CANCEL, openRequest, overRequestLimit, registerAction, requestLike, reqVars, setBookingNamed, type LastRequest } from '../conversation/actions.js';
-import type { Ctx } from '../conversation/router.js';
+import { CANCEL, doNow, openRequest, overRequestLimit, registerAction, requestLike, reqVars, setBookingNamed, type LastRequest } from '../conversation/actions.js';
+import { registerSureText, type Ctx } from '../conversation/router.js';
+import { lastOut } from '../conversation/typedTap.js';
 import { dropForAnother, othersNear } from '../services/engine.js';
 import { findPlace } from '../services/places.js';
 import { reasonFrom } from './complain.js';
@@ -54,14 +55,14 @@ registerAction({
   run: async (ctx, arg) => {
     const r = (await about(ctx, arg)).one;
     if (!r) return;
-    const others = await othersNear(Number(r.id));
-    await ctx.reply({ kind: 'buttons', text: ctx.t(others ? 'chg_q' : 'chg_q_none', { ...reqVars(ctx, r), name: r.name }), buttons: [
-      ...(others ? [{ id: `act:yes:change_person_go:${r.id}`, title: ctx.t('chg_btn_other') }] : []),
-      { id: `act:yes:cancel_match:${r.id}`, title: ctx.t('chg_btn_cancel') },
-      { id: 'act:no', title: ctx.t('chg_btn_keep') },
-    ] });
+    await askChange(ctx, r, await othersNear(Number(r.id)));
   },
 });
+const askChange = (ctx: Ctx, r: Named, others: boolean) => ctx.reply({ kind: 'buttons', text: ctx.t(others ? 'chg_q' : 'chg_q_none', { ...reqVars(ctx, r), name: r.name }), buttons: [
+  ...(others ? [{ id: `act:yes:change_person_go:${r.id}`, title: ctx.t('chg_btn_other') }] : []),
+  { id: `act:yes:cancel_match:${r.id}`, title: ctx.t('chg_btn_cancel') },
+  { id: 'act:no', title: ctx.t('chg_btn_keep') },
+] });
 
 // The two taps. Not offered in the AI's list on their own words: change_person comes first and asks.
 registerAction({
@@ -71,10 +72,28 @@ registerAction({
   plan: async (ctx, _v, picked) => { const r = (await about(ctx, picked)).one; return r ? { arg: String(r.id) } : null; },
   run: async (ctx, arg) => {
     const r = (await about(ctx, arg)).one;
-    if (!r || (await overRequestLimit(ctx))) return;
-    if (await dropForAnother(Number(arg), ctx.phone)) await requestLike(ctx, r);
+    if (!r) return;
+    // nobody else near: the person they have is never dropped for no one
+    if (!(await othersNear(Number(r.id)))) return askChange(ctx, r, false);
+    if (await overRequestLimit(ctx)) return;
+    if (!(await dropForAnother(Number(arg), ctx.phone))) return;
+    if (r.status === 'assigned') await ctx.reply(ctx.t('chg_going', { name: r.name }));
+    await requestLike(ctx, r);
   },
 });
+
+// "yes pls fast", "ok do it", "aama seekiram" under [Find someone else]: that is what they say yes to. A plain "ok"
+// or "fast" alone may only mean "okay, I will call": then nobody is dropped (small talk or the AI answers it).
+const YES_WORDS = new Set('yes yeah yep yup ya yah s haan aama aamaa aam ama sure do ahead find arrange venum pannunga podunga ஆமா ஆமாம் ஆம் வேணும் பண்ணுங்க செய்யுங்கள் தேடுங்கள் தேடுங்க'.split(' '));
+const WITH_YES = new Set('ok okay okey sari seri seringa saringa fine it that go please pls plz fast quick quickly soon now right immediately asap urgent urgently seekiram sikiram sir madam anna akka bro pa someone somebody another other else one person vera aal சரி சீக்கிரம் உடனே வேறு ஒருவர் ஒருவரை'.split(' '));
+registerSureText(async (ctx) => {
+  const said = ctx.text.toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]+/gu, ' ').split(/\s+/).filter(Boolean);
+  if (!said.length || said.length > 8 || !said.some((w) => YES_WORDS.has(w)) || !said.every((w) => YES_WORDS.has(w) || WITH_YES.has(w))) return false;
+  const buttons: { id: string }[] = (await lastOut(ctx.phone))?.buttons ?? [];
+  const to = buttons.map((b) => /^act:yes:(change_person(?:_go)?):(\d+)$/.exec(b.id)).find(Boolean);
+  if (!to || !buttons.some((b) => b.id.startsWith('rep:'))) return false;
+  return doNow(ctx, to[1]!, to[2]!);
+}, 1);
 
 registerAction({
   name: 'cancel_match',

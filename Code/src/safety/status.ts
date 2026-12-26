@@ -8,6 +8,7 @@ import { send } from '../messaging/outbox.js';
 import { isStatusQuestion, lastRequest, offer, registerAction, requestById, reqVars, type LastRequest } from '../conversation/actions.js';
 import { registerSureText, type Ctx } from '../conversation/router.js';
 import { midSentence, openRequestOf } from '../services/engine.js';
+import { reasonFrom } from './complain.js';
 import { current, openMatches, pointsAt, whichMatch, whichOptions } from './matches.js';
 
 const phoneText = (p: string) => '+' + p.replace(/^(\d{2})(\d{5})(\d+)$/, '$1 $2 $3');
@@ -65,19 +66,31 @@ async function tellStatus(ctx: Ctx, r: LastRequest): Promise<void> {
   const body = (await db.query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [ctx.phone])).rows[0]?.body;
   const last = String((typeof body === 'string' ? JSON.parse(body) : body)?.text ?? '');
   const shop = r.module === 'shop';
+  // [Find someone else]. They said nobody answers, or asked before: the tap (or a typed "yes") does it at once.
+  const ways = (now: boolean) => [{ id: `act:yes:change_person${now ? '_go' : ''}:${r.id}`, title: ctx.t('chg_btn_other') }, { id: `rep:${r.id}:start`, title: ctx.t('btn_report') }];
+  const why = WHY.test(ctx.text) && reasonFrom(ctx.text) === 'no_show' ? `${ctx.t('act_st_why')} ` : '';
+  const noReply: TextKey = shop ? 'act_st_noreply_shop' : 'act_st_noreply';
+  if (reasonFrom(ctx.text) === 'no_show' && !WHEN.test(ctx.text) && !last.includes(ctx.t(noReply, vars).slice(0, 25)))
+    return ctx.reply({ kind: 'buttons', text: why + ctx.t(noReply, vars), buttons: ways(true) });
   // the same question again: they are still waiting, so the next step comes first, not the same lines
   const again = last.includes(vars.phone) && last.includes(who.name);
   // a third time: what was done, in new words; then the other person is one tap away
   const third = again && !shop && !who.eta && last.startsWith(ctx.t('act_st_again', vars).slice(0, 25));
-  if (third && (await askWorker(r))) return ctx.reply({ kind: 'buttons', text: ctx.t('act_st_noanswer', vars), buttons: [
-    { id: `act:yes:change_person:${r.id}`, title: ctx.t('chg_btn_other') }, { id: `rep:${r.id}:start`, title: ctx.t('btn_report') }] });
+  if (third && (await askWorker(r))) return ctx.reply({ kind: 'buttons', text: ctx.t('act_st_noanswer', vars), buttons: ways(true) });
   if (again && [shop ? 'act_st_again_shop' : 'act_st_again', 'act_st_noanswer'].some((k) => last.startsWith(ctx.t(k as TextKey, vars).slice(0, 25))) && (await offer(ctx, 'change_person', r.description ?? ''))) return;
   const asked = again && !shop && !who.eta && (await askWorker(r));
-  const text = again ? ctx.t(shop ? 'act_st_again_shop' : 'act_st_again', vars) + (asked ? `\n\n${ctx.t('act_st_asked', vars)}` : '')
+  const text = again ? why + ctx.t(shop ? 'act_st_again_shop' : 'act_st_again', vars) + (asked ? `\n\n${ctx.t('act_st_asked', vars)}` : '')
     : ctx.t(shop ? 'act_st_with_shop' : 'act_st_with', { ...vars, category: midSentence(vars.category) }) + (who.eta && !shop ? `\n\n${ctx.t('act_st_eta', { name: who.name, eta: who.eta })}` : '');
-  await ctx.reply({ kind: 'buttons', text, buttons: [
-    { id: `act:yes:change_person:${r.id}`, title: ctx.t('chg_btn_other') }, { id: `rep:${r.id}:start`, title: ctx.t('btn_report') }] });
+  await ctx.reply({ kind: 'buttons', text, buttons: ways(again) });
 }
+
+/** "No one responding?", "why did he not come?" are questions: answered, with someone else one word away. They are not
+ *  taken as a complaint to record ("he did not come", said plainly, still is). */
+const WHY = /\b(why|yen|yaen)\b|ஏன்/i;
+registerSureText(async (ctx) => {
+  if (!(WHY.test(ctx.text) || /[?？]\s*$/.test(ctx.text)) || reasonFrom(ctx.text) !== 'no_show' || (await openRequestOf(ctx.phone))) return false;
+  return (await openMatches(ctx.phone)).length > 0 && offer(ctx, 'request_status');
+}, 44);
 
 // "He has not come yet, when exactly will he reach?": they ask for a time, so that is answered (and the worker is
 // asked), not "shall I record that he did not come?".

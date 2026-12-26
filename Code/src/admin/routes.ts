@@ -8,7 +8,7 @@ import { whatsappConfigured } from '../channels/whatsapp/client.js';
 import { clock } from '../clock.js';
 import { existsSync } from 'node:fs';
 import { config, missingEnv, uploadsDir } from '../config.js';
-import { WAITING_SQL } from '../members/support.js';
+import { MEMBER_SQL, WAITING_SQL } from '../members/support.js';
 import { getDb } from '../db/index.js';
 import { skipAndRun } from '../jobs/queue.js';
 import { CONSENT_VERSION, MATCH_RADIUS_KM, RETENTION } from '../privacy/policy.js';
@@ -86,8 +86,9 @@ export function adminRouter(): Router {
       const row = perDay.find((p) => p.day === key);
       return { day: key, inbound: row?.inbound ?? 0, outbound: row?.outbound ?? 0 };
     });
-    const support = (await db.query<{ n: number }>(`select count(*)::int as n from support_chats s where ${WAITING_SQL('s')}`)).rows[0]!.n;
-    res.json({ now, support, contacts, members, requests, reviews, messagesToday: msgs, activeChats24h: active.n, jobs, auditToday: auditToday.n, days });
+    const sup = (await db.query<{ support: number; customerSupport: number }>(
+      `select count(*) filter (where ${MEMBER_SQL('s.phone')})::int as support, count(*) filter (where not ${MEMBER_SQL('s.phone')})::int as "customerSupport" from support_chats s where ${WAITING_SQL('s')}`)).rows[0]!;
+    res.json({ now, ...sup, contacts, members, requests, reviews, messagesToday: msgs, activeChats24h: active.n, jobs, auditToday: auditToday.n, days });
   });
 
   r.get('/admin/api/contacts', async (req, res) => {

@@ -1,5 +1,6 @@
-// Dashboard: "Worker support", its own window beside the customer chats. Members (workers, shops, brokers,
+// Dashboard: "Worker support", its own window beside the chats. Members (workers, shops, brokers,
 // house owners...) who wrote to the team, the team's answers, and the few details only the team can change.
+// "Customer support" is the same window for everyone who is not a member, with their last requests instead.
 // Opening a person and every change is written to the legal log (codes only).
 import express, { type Router } from 'express';
 import { audit } from '../audit.js';
@@ -8,13 +9,13 @@ import { getDb } from '../db/index.js';
 import { t } from '../i18n.js';
 import { cleanSkills } from '../members/card.js';
 import { updateMember } from '../members/members.js';
-import { closeSupport, teamReply, TRADE_WAITING_SQL, WAITING_SQL } from '../members/support.js';
+import { closeSupport, isMember, MEMBER_SQL, teamReply, TRADE_WAITING_SQL, WAITING_SQL } from '../members/support.js';
 import { decideTrade, REFUSALS, tradesOf, type Decision } from '../members/tradeStore.js';
 import { send } from '../messaging/outbox.js';
 
 const line = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const NOT_SENT: Record<string, string> = {
-  not_member: 'This person is not a member any more',
+  unknown: 'This person has not agreed to our privacy notice, or deleted their data',
   blocked_window: 'WhatsApp did not allow this message now. Try again after they write to us.',
 };
 
@@ -23,8 +24,20 @@ export function supportAdminRouter(): Router {
   r.use('/admin/api/support', express.json({ limit: '20kb' }));
 
   // Every member, the ones waiting for an answer first (longest wait on top), then the newest chats.
-  r.get('/admin/api/support', async (_req, res) => {
+  r.get('/admin/api/support', async (req, res) => {
     const db = await getDb();
+    if (req.query.who === 'customers') {
+      res.json((await db.query(
+        `select c.phone, c.channel, c.lang, c.display_name as name, '{}'::text[] as roles, l.category, l.area, s.status, coalesce(${WAITING_SQL('s')}, false) as waiting, false as new_work, s.last_at,
+                (select x.body from support_messages x where x.chat_id = s.id order by x.id desc limit 1) as last_body,
+                (select x.sender from support_messages x where x.chat_id = s.id order by x.id desc limit 1) as last_sender
+         from contacts c
+         left join lateral (select k.name_en as category, q.location_name as area from requests q join categories k on k.id = q.category_id where q.seeker_phone = c.phone order by q.id desc limit 1) l on true
+         left join lateral (select * from support_chats x where x.phone = c.phone order by x.id desc limit 1) s on true
+         where not ${MEMBER_SQL('c.phone')} and (c.consent_version is not null or s.id is not null)
+         order by coalesce(${WAITING_SQL('s')}, false) desc, case when ${WAITING_SQL('s')} then s.last_at end asc, s.last_at desc nulls last, c.created_at desc limit 500`)).rows);
+      return;
+    }
     res.json((await db.query(
       `select c.phone, c.channel, c.lang, p.name, p.roles, p.category, p.area, p.photo_id, s.status, coalesce(${WAITING_SQL('s')}, false) as waiting, ${TRADE_WAITING_SQL('c.phone')} as new_work, s.last_at,
               (select x.body from support_messages x where x.chat_id = s.id order by x.id desc limit 1) as last_body,
@@ -62,8 +75,12 @@ export function supportAdminRouter(): Router {
       m.trades = m.role === 'worker' ? await tradesOf(Number(m.id)) : [];
       for (const x of m.trades) x.files = (await db.query("select id, (file ilike '%.pdf') as pdf from member_files where trade_id = $1 order by id", [x.id])).rows;
     }
-    await audit({ actor: currentAdmin(), action: 'admin.viewed_contact', subjectRef: c.ref, reason: 'Opened in worker support' });
-    res.json({ contact: c, members: members.rows, messages: messages.rows.reverse(), open: open.rows.length > 0, categories: categories.rows, changes: changes.rows });
+    const requests = members.rows.length ? [] : (await db.query(
+      `select q.id, q.created_at, q.status, q.outcome, q.location_name as area, k.name_en as category, coalesce(w.business_name, w.full_name) as worker
+       from requests q join categories k on k.id = q.category_id left join members w on w.id = q.assigned_member_id
+       where q.seeker_phone = $1 order by q.id desc limit 5`, [c.phone])).rows;
+    await audit({ actor: currentAdmin(), action: 'admin.viewed_contact', subjectRef: c.ref, reason: `Opened in ${(await isMember(c.phone)) ? 'worker' : 'customer'} support` });
+    res.json({ contact: c, members: members.rows, messages: messages.rows.reverse(), open: open.rows.length > 0, categories: categories.rows, changes: changes.rows, requests });
   });
 
   r.post('/admin/api/support/:phone/reply', async (req, res) => {

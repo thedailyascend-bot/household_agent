@@ -30,7 +30,7 @@ registerSureText(async (ctx) => {
   const kind = smallTalkOf(ctx.text);
   if (!kind || kind === 'bye') return false;
   const last = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [ctx.phone])).rows[0]?.body;
-  if (last?.kind !== 'buttons' || !last.buttons?.some((b: any) => /^act:yes:change_person:/.test(b.id)) || !last.buttons.some((b: any) => /^rep:/.test(b.id))) return false;
+  if (last?.kind !== 'buttons' || !last.buttons?.some((b: any) => /^act:yes:change_person(_go)?:/.test(b.id)) || !last.buttons.some((b: any) => /^rep:/.test(b.id))) return false;
   await ctx.reply({ kind: 'buttons', text: ctx.t('st_still_there'), buttons: last.buttons });
   return true;
 }, 2);

@@ -98,7 +98,7 @@ test('"where is he" asked twice is not the same answer twice', async () => {
   await text(c, 'any update');
   const two = await said(c);
   assert.notEqual(one, two);
-  assert.match(two, /still waiting.*Find someone else/s);
+  assert.match(two, /calling once more.*reply YES and we will find someone else/s);
 });
 
 test('theft is asked first; a complaint they take back goes to the team', async () => {
@@ -417,4 +417,67 @@ test('"when will ravi reach" while an electrician is still being searched: about
   await text(d, 'buy flat mogappair 45L');
   const st = (await q<any>('select data from conversation_state where phone = $1', [d]))[0]?.data;
   assert.match(JSON.stringify(st ?? {}), /4500000/);
+});
+
+test('"no one responding ?" then "yes pls fast": someone else is looked for at once, and no complaint is recorded', async () => {
+  for (const [i, yes] of ['yes pls fast', 'Yes please, quickly', 'ok do it', 'seri venum', 'ஆமா சீக்கிரம்'].entries()) {
+    const c = await person(`Yes Fast ${i}`);
+    const id = await book(c, 'tap leaking need plumber today in ambattur ot', 'Ravi Kumar');
+    await text(c, 'no one responding ?');
+    assert.match(await said(c), /Ravi Kumar is not answering you\?[\s\S]*\n\nOr shall we find someone else near you now\?/);
+    await text(c, yes);
+    const all = await reqs(c);
+    assert.equal(all.find((r) => Number(r.id) === id).closed_reason, 'changed_person', yes);
+    assert.equal(all.at(-1).status, 'searching', yes);
+    assert.notEqual(Number(all.at(-1).id), id);
+    assert.equal((await q('select 1 from reports where reporter_phone = $1', [c])).length, 0);
+  }
+});
+
+test('a plain "ok" after the phone number drops nobody; "yes" there is asked first; with nobody else near, the person stays', async () => {
+  const c = await person('Only Okay');
+  const id = await book(c, 'tap leaking need plumber today in ambattur ot', 'Ravi Kumar');
+  const status = async () => (await reqs(c)).find((r) => Number(r.id) === id).status;
+  await text(c, 'any update');
+  await text(c, 'ok');
+  assert.equal(await status(), 'assigned');
+  await text(c, 'any update');
+  await text(c, 'ok thanks');
+  assert.equal(await status(), 'assigned');
+  const d = await person('Nobody Else');
+  const only = await book(d, 'ac not cooling need ac mechanic today in korattur', 'Manikandan').catch(() => 0);
+  if (only) {
+    await text(d, 'no one responding ?');
+    await text(d, 'yes pls fast');
+    assert.match(await said(d), /only verified AC mechanic/);
+    assert.equal((await reqs(d)).find((r) => Number(r.id) === only).status, 'assigned');
+  }
+});
+
+test('"why did he not come?" and "how long will it take?" are answered, not turned into a complaint', async () => {
+  const c = await person('Asks Why');
+  await book(c, 'tap leaking need plumber today in ambattur ot', 'Ravi Kumar');
+  await text(c, 'how long will it take?');
+  assert.match(await said(c), /arranged your plumber, Ravi Kumar/);
+  await text(c, 'why did he not come?');
+  assert.match(await said(c), /^We do not know the reason yet\./);
+  await text(c, 'why did he not come?'); // asked again: other words, the same honest answer
+  assert.match(await said(c), /^We do not know the reason yet\. We cannot see where/);
+  assert.equal((await q('select 1 from reports where reporter_phone = $1', [c])).length, 0);
+});
+
+test('no message of ours says sorry or "did not understand", in English or Tamil; the AI\'s are cleaned too', async () => {
+  const { readFileSync } = await import('node:fs');
+  assert.doesNotMatch(readFileSync(new URL('../src/i18n.ts', import.meta.url), 'utf8'), /: '[^'\n]*(\bsorry\b|apolog|did not understand|மன்னிக்கவும்)/i);
+  const { noSorry } = await import('../src/services/ai.js');
+  for (const [from, to] of [
+    ['Sorry, we do not have that yet.', 'We do not have that yet.'],
+    ["I'm sorry to hear that, and we want to put it right. What went wrong?", 'We want to put it right. What went wrong?'],
+    ['We are sorry you are still waiting. Please call once more.', 'Please call once more.'],
+    ["I didn't catch what you need there. Tell us a repair or an item.", 'Tell us a repair or an item.'],
+    ['Sorry, I did not understand that.', ''],
+    ['மன்னிக்கவும், அது இன்னும் இல்லை.', 'அது இன்னும் இல்லை.'],
+    ['Tamil la pesanum-na, "language_tamil" nu sollunga.', ''],
+    ['Yes, Sunday too.\nTell us your area.', 'Yes, Sunday too.\nTell us your area.'],
+  ] as const) assert.equal(noSorry(from), to);
 });
