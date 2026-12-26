@@ -6,7 +6,8 @@
 //    told that someone chose it (never the seeker's name or number). Seekers' details never go to brokers.
 //  PROPERTY <ID> (from the QR) sends that listing's private link.
 import { config } from '../config.js';
-import { joinOrMenu, norm, registerChoice, registerCommand, registerDirectText, registerFlow, registerSureText, route, setNeedStarter, skippable, type Ctx } from '../conversation/router.js';
+import { chooseRole } from './register.js';
+import { norm, registerChoice, registerCommand, registerDirectText, registerFlow, registerSureText, route, setNeedStarter, skippable, type Ctx } from '../conversation/router.js';
 import { getDb } from '../db/index.js';
 import type { TextKey } from '../i18n.js';
 import { send } from '../messaging/outbox.js';
@@ -94,9 +95,20 @@ async function go(ctx: Ctx, step: string, d: Draft): Promise<void> {
   }
 }
 
+/** Someone with a house to list who has not joined: the two ways to join that fit, never the whole list of roles. */
+const askLister = (ctx: Ctx) => ctx.reply({ kind: 'buttons', text: ctx.t('prop_not_member'), buttons: [
+  { id: 'prop:join:owner', title: ctx.t('role_owner') }, { id: 'prop:join:broker', title: ctx.t('role_broker') }, { id: 'nav:menu', title: ctx.t('btn_menu') }] });
+registerChoice('prop:join:', (ctx, id) => chooseRole(ctx, id.endsWith('broker') ? 'broker' : 'owner'));
+// "i have own house, want to give it for rent, how": theirs to list, said outright
+registerSureText(async (ctx) => {
+  if (!/\b(my|our|own|i have|we have|en|enga)\b|என்|எங்க/i.test(ctx.text)) return false;
+  const r = readPropertyText(ctx.text);
+  return (r?.want === 'rent_out' || r?.want === 'sell') && startFromRead(ctx, r);
+}, 14);
+
 async function startListing(ctx: Ctx, known: Draft = {}): Promise<void> {
   const m = await listerFor(ctx.phone);
-  if (!m) { await ctx.clearState(); return ctx.reply(joinOrMenu(ctx.lang, ctx.t('prop_not_member'))); }
+  if (!m) { await ctx.clearState(); return askLister(ctx); }
   const db = await getDb();
   const active = Number((await db.query<{ n: number }>("select count(*)::int as n from listings where member_id = $1 and status = 'active'", [m.id])).rows[0].n);
   if (active >= (await listingLimit(db, m))) { await ctx.clearState(); return ctx.reply(ctx.t('prop_limit')); }
@@ -220,7 +232,7 @@ async function handle(ctx: Ctx): Promise<void> {
       if (id === 'prop:restart') return startListing(ctx);
       if (id !== 'prop:publish') return go(ctx, step, d);
       const m = await listerFor(ctx.phone);
-      if (!m || Number(m.id) !== d.memberId) { await ctx.clearState(); return ctx.reply(joinOrMenu(ctx.lang, ctx.t('prop_not_member'))); }
+      if (!m || Number(m.id) !== d.memberId) { await ctx.clearState(); return askLister(ctx); }
       await ctx.clearState();
       // House owners pay ₹99 per listing once owner billing is on (PDF p8); brokers are covered by their plan.
       const db = await getDb();
@@ -582,7 +594,7 @@ function stateOf(ctx: Ctx, l: Mine): string {
 }
 
 async function showMyListings(ctx: Ctx): Promise<void> {
-  if (!(await listerFor(ctx.phone))) return ctx.reply(joinOrMenu(ctx.lang, ctx.t('prop_not_member')));
+  if (!(await listerFor(ctx.phone))) return askLister(ctx);
   await ctx.clearState();
   const mine = await myListings(ctx.phone);
   if (!mine.length) {

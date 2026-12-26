@@ -509,8 +509,11 @@ export function asWe(reply: string): string {
   if (/[\u0B80-\u0BFF]/.test(reply)) return reply.replace(/நான்(?=\s)/g, 'நாங்கள்').replace(/என்னால்/g, 'எங்களால்').replace(/(நாங்கள் (?:உங்களுக்கு )?)உதவ முடியும்/g, 'எங்களால் உதவ முடியும்').replace(/(கிற|வ|ப்ப|த்த|ந்த|ட்ட|ற்ற)ேன்(?=[\s.,!?]|$)/g, '$1ோம்');
   const we = (s: string) => s.replace(/\bI(?:['’]m| am)\b/g, 'we are').replace(/\bI was\b/g, 'we were').replace(/\bI(['’](?:ll|d|ve))\b/g, 'we$1').replace(/\bmy\b/g, 'our').replace(/\bMy\b/g, 'Our').replace(/\bI\b(?! (?:agree|don'?t agree)\b)/g, 'we')
     .replace(/\b(tell|let|give|send|ask|message|for|with|to) me\b/g, '$1 us').replace(/\b(Tell|Let|Give|Send|Ask|Message) me\b/g, '$1 us');
-  return reply.split(/("[^"]*"|“[^”]*”)/).map((p, i) => (i % 2 ? p : we(p))).join('').replace(/(^|[.!?]\s+|\n)we\b/g, '$1We');
+  return reply.split(/("[^"]*"|“[^”]*”)/).map((p, i) => (i % 2 ? p : weTanglish(we(p)))).join('').replace(/(^|[.!?]\s+|\n)we\b/g, '$1We');
 }
+/** The same for Tamil in English letters ("naan ready-a irukken"): seen live. */
+const weTanglish = (s: string) => s.replace(/\bnaan\b/g, 'naanga').replace(/\bNaan\b/g, 'Naanga').replace(/\bennala\b/gi, 'engalala')
+  .replace(/\b((?:iru|pan|pand|sol|paa|tha|va|anu|ke|kud|kod|thed|yerpaadu)\w*[rkv])en\b/gi, '$1om');
 const MONEY_SAID = /(?:₹|\brs\.?|\brupees?)\s*\d[\d,]*|\b\d[\d,]*\s*(?:₹|rs\b|rupees?|lakhs?|k\b)|\b\d{1,3}(?:,\d{2,3})+\b/gi;
 /** A price nobody told the AI is made up: that sentence goes. */
 export function noMadeUpPrice(reply: string, known: string): string {

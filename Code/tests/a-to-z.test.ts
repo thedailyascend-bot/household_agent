@@ -171,6 +171,7 @@ test('the AI speaks as "we", never names a price nobody gave, and what was done 
   const { asWe, noMadeUpPrice } = await import('../src/services/ai.js');
   const { saysTheSame } = await import('../src/conversation/readFirst.js');
   assert.equal(asWe('I am checking. Tell me when I can call.'), 'We are checking. Tell us when we can call.');
+  assert.equal(asWe('Electrician help panna naan ready-a irukken.'), 'Electrician help panna naanga ready-a irukkom.');
   assert.match(asWe('Tap "I agree" and I will start.'), /"I agree" and we will/);
   assert.equal(noMadeUpPrice('Rents vary. A 1 BHK is about ₹8,000 to ₹12,000. Shall we look?', 'rent for 1bhk'), 'Rents vary. Shall we look?');
   assert.match(noMadeUpPrice('The house is ₹14,000.', '2 BHK 14,000'), /14,000/);
@@ -227,6 +228,11 @@ test('found on the live site (no AI there): a closed job, a house to sell, "leav
   await text(h, 'house for rent in padi 2bhk under 15000');
   await text(h, 'okay i have own house in padi. i need to sell it, can list that here');
   assert.match(await said(h), /list a property/i);
+  assert.deepEqual((await last(h)).buttons.map((b: any) => b.title), ['House owner', 'Property broker', 'Menu']);
+  await text(h, 'i have own house, want to give it for rent, how');
+  await tap(h, 'prop:join:owner');
+  assert.match(await all(h, 2), /House owner/, 'joins as an owner at once');
+  await text(h, 'stop');
   await text(h, 'no leave it'); assert.match(await said(h), /^Okay/);
   await text(h, '👍'); assert.match(await said(h), /^Okay/);
   await text(h, 'i want my money back'); assert.match(await said(h), /You never pay us/);

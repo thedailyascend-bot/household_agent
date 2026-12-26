@@ -640,7 +640,7 @@ const en = {
   // property (Phase 5)
   prop_menu: 'Property: what would you like to do?',
   prop_rent: 'Rent a place', prop_buy: 'Buy a place', prop_list: 'List my property',
-  prop_not_member: 'Only ID-verified house owners and brokers can list a property. Tap "Join as a member" to join as a house owner or broker. It takes about 3 minutes.',
+  prop_not_member: 'Yes, you can list it here. Only ID-verified house owners and brokers can list a property, so you join once first. It takes about 3 minutes. Which one are you?',
   prop_limit: 'You have reached the number of active listings allowed. Close one first (send CLOSE and its Property ID).',
   l_ask_purpose: 'Do you want to rent it out or sell it?',
   btn_rent_out: 'Rent it out', btn_sell: 'Sell it',
@@ -1443,7 +1443,7 @@ const ta: Record<keyof typeof en, string> = {
 
   prop_menu: 'சொத்து: என்ன செய்ய விரும்புகிறீர்கள்?',
   prop_rent: 'வாடகைக்கு வீடு', prop_buy: 'வீடு வாங்க', prop_list: 'சொத்தைப் பட்டியலிட',
-  prop_not_member: 'அடையாளம் சரிபார்க்கப்பட்ட வீட்டு உரிமையாளர்களும் புரோக்கர்களும் மட்டுமே சொத்தைப் பட்டியலிட முடியும். வீட்டு உரிமையாளர் அல்லது புரோக்கராகச் சேர "உறுப்பினராக சேர" என்பதைத் தட்டவும். சுமார் 3 நிமிடங்கள் ஆகும்.',
+  prop_not_member: 'ஆம், இங்கே பட்டியலிடலாம். அடையாளம் சரிபார்க்கப்பட்ட வீட்டு உரிமையாளர்களும் புரோக்கர்களும் மட்டுமே சொத்தைப் பட்டியலிட முடியும், எனவே முதலில் ஒருமுறை சேருங்கள். சுமார் 3 நிமிடங்கள் ஆகும். நீங்கள் யார்?',
   prop_limit: 'அனுமதிக்கப்பட்ட செயலில் உள்ள பட்டியல்களின் எண்ணிக்கையை அடைந்துவிட்டீர்கள். முதலில் ஒன்றை மூடவும் (CLOSE மற்றும் அதன் Property ID அனுப்பவும்).',
   l_ask_purpose: 'வாடகைக்கு விட வேண்டுமா அல்லது விற்க வேண்டுமா?',
   btn_rent_out: 'வாடகைக்கு விட', btn_sell: 'விற்க',

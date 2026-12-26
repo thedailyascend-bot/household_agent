@@ -92,13 +92,13 @@ test('a reply that says "send MENU" carries a Menu button; tapping it opens the 
   assert.ok(JSON.stringify((await lastOut(p)).body).includes('menu:property'));
 });
 
-test('a non-member who taps "List my property" gets Join as a member and Menu buttons', async () => {
+test('a non-member who taps "List my property" gets the two ways to join that fit, and Menu', async () => {
   const p = await customer('Not yet a member');
   await tap(p, 'prop:go:list');
   const m = await lastOut(p);
   assert.match(m.body.text, /Only ID-verified house owners and brokers/);
-  assert.deepEqual(ids(m), ['menu:register', 'nav:menu']);
-  await tap(p, 'menu:register');
+  assert.deepEqual(ids(m), ['prop:join:owner', 'prop:join:broker', 'nav:menu']);
+  await tap(p, 'menu:register'); // the full list is still there from the menu
   assert.match(JSON.stringify((await lastOut(p)).body), /reg:/, 'joining starts at once');
 });
 
