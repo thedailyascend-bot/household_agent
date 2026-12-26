@@ -356,7 +356,11 @@ async function handle(ctx: Ctx): Promise<void> {
           await ctx.setState('register', 'location', { memberId: Number(m.id), role: 'worker' });
           return prompt(ctx, 'location');
         }
-        if (findPlace(text) || /^\W*\d+\s*(years?|yrs?|varusham)?\W*$/i.test(text)) return rolesPage(ctx, 0); // asked for later: never read as a job
+        const p = findPlace(text), have = (await rolesOf(d.memberId)).length > 0;
+        // the job is there and they go on by themselves: the area counts as the area, "no more" as Done
+        if (have && p) { await setMemberLocation(d.memberId, p.lat, p.lng, p.name); return advance('location'); }
+        if (have && /^\W*((no|only|that'?s|thats)\b.{0,20}|enough|done|ok(ay)?|next|podhum|avlo ?dhan|அவ்வளவுதான்|போதும்)\W*$/i.test(text)) return advance('job_roles');
+        if (p || /^\W*\d+\s*(years?|yrs?|varusham)?\W*$/i.test(text)) return rolesPage(ctx, 0); // asked for later: never read as a job
       }
       let picked: JobRole[] = [];
       let unknown: string[] = [];

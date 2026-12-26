@@ -272,3 +272,17 @@ test('after a demo time-skip the clock goes back to real time, and a chat goes o
   await text(c, 'any update?');
   assert.match(await said(c), /free|Tap the one/i);
 });
+
+test('a job seeker who types the area after the job goes on; "ok thank you" to our team needs no answer', async () => {
+  const c = await person('Seeker Goes On');
+  await text(c, 'any driver job for me?'); await text(c, 'Test Seeker'); await text(c, '1995'); await text(c, 'driver');
+  await text(c, 'ambattur ot');
+  assert.doesNotMatch(await said(c), /Which jobs are you looking for/);
+  assert.equal((await q("select location_name from members where phone = $1 and role = 'job_seeker'", [c]))[0].location_name, 'Ambattur OT');
+
+  const s = await person('Team Thanks');
+  await text(s, 'support'); await text(s, 'the app shows my old area');
+  assert.equal((await post(`/admin/api/support/${s}/reply`, { text: 'It is changed now.' })).status, 200);
+  await text(s, 'ok thank you');
+  assert.match(await said(s), /You are welcome/);
+});

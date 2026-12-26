@@ -86,7 +86,10 @@ registerFlow('support', {
     if (!body) return ctx.reply(ctx.t('sup_only'));
     const end = [{ id: 'sup:end', title: ctx.t('sup_btn_end') }];
     await ctx.setState('support', 'talk', { at: clock.now().getTime() });
-    if (await fromMember(ctx.phone, body, photo)) return ctx.reply({ kind: 'buttons', text: ctx.t('sup_got'), buttons: end });
+    const answered = (await (await getDb()).query<{ sender: string }>('select x.sender from support_messages x join support_chats s on s.id = x.chat_id where s.phone = $1 order by x.id desc limit 1', [ctx.phone])).rows[0]?.sender === 'team';
+    const fresh = await fromMember(ctx.phone, body, photo);
+    if (answered && !photo && smallTalkOf(body)) return ctx.reply({ kind: 'buttons', text: ctx.t('sup_welcome'), buttons: end }); // "ok thank you" to our answer: nobody has to answer that
+    if (fresh) return ctx.reply({ kind: 'buttons', text: ctx.t('sup_got'), buttons: end });
     if (photo) return ctx.reply({ kind: 'buttons', text: ctx.t('sup_added'), buttons: end });
     // told once, then quiet; but a need of its own is offered at once, thanks are answered, and a question is told
     // that it has reached the team

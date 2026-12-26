@@ -5,6 +5,7 @@ import { config } from './config.js';
 export type Lang = 'en' | 'ta';
 
 const en = {
+  sup_welcome: 'You are welcome. If you need anything more, write it here. If all is settled, tap "That is all".',
   av_closed: 'That request is closed now: the customer chose someone else or does not need it any more. Nothing to do from your side. We will ask you for the next one near you.',
   wn_waiting: 'This request is waiting for your answer: {category} near {area}.\n"{what}"\n\nWhen the customer chooses you, you get their number and location here, and you agree the price with them directly. Are you available?',
   wn_yes: 'Available',
@@ -821,6 +822,7 @@ const en = {
 };
 
 const ta: Record<keyof typeof en, string> = {
+  sup_welcome: 'நன்றி. வேறு ஏதாவது தேவை என்றால் இங்கே எழுதுங்கள். எல்லாம் சரி என்றால் "இவ்வளவுதான்" என்பதைத் தட்டுங்கள்.',
   av_closed: 'அந்தக் கோரிக்கை இப்போது முடிந்துவிட்டது: வாடிக்கையாளர் வேறொருவரைத் தேர்ந்தெடுத்தார் அல்லது அது இனி தேவையில்லை. நீங்கள் எதுவும் செய்ய வேண்டாம். அடுத்த வேலைக்கு உங்களிடம் கேட்போம்.',
   wn_waiting: 'இந்தக் கோரிக்கை உங்கள் பதிலுக்காகக் காத்திருக்கிறது: {category}, {area}.\n"{what}"\n\nவாடிக்கையாளர் உங்களைத் தேர்ந்தெடுத்தால் அவர்கள் எண்ணும் இடமும் இங்கே வரும்; விலையை அவர்களிடம் நேரடியாகப் பேசிக்கொள்ளலாம். நீங்கள் தயாரா?',
   wn_yes: 'தயார்',

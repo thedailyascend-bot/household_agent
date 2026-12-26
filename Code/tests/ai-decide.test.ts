@@ -325,6 +325,18 @@ test('a new house owner asks how to list: answered first, and after I agree the 
   assert.match(JSON.stringify((await q<any>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [p]))[0].body), /prop:join:owner/);
 });
 
+test('a first "i am a painter i want to join" or "support" goes on after I agree, also when the AI answered it', async () => {
+  const lastBody = async (p: string) => JSON.stringify((await q<any>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [p]))[0].body);
+  for (const [words, then] of [['i am a painter i want to join', /full name/], ['support', /sup:end/], ['how can i join as a shop', /full name|reg:role/]] as [string, RegExp][]) {
+    const p = (await (await post('/sim/api/phones', { name: 'First ' + words.slice(0, 5) })).json()).phone as string;
+    first = { kind: 'answered', reply: 'We can help with that.' };
+    await say(p, words);
+    first = null;
+    await tap(p, 'consent:yes:en');
+    assert.match(await lastBody(p), then, words);
+  }
+});
+
 test('AI fails on the first words: the notice alone, as before', async () => {
   const p = await newcomer('First no AI');
   await say(p, 'pipe leak, need plumber today');
