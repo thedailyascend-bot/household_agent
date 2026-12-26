@@ -5,7 +5,7 @@ import { background } from '../../background.js';
 import { config } from '../../config.js';
 import { handleInbound } from '../../messaging/inbox.js';
 import { normalizePhone, type Inbound } from '../../messaging/types.js';
-import { downloadMedia } from './client.js';
+import { downloadMedia, showTyping, whatsappConfigured } from './client.js';
 
 export function validSignature(rawBody: Buffer, header: string | undefined, secret: string): boolean {
   if (!secret || !header?.startsWith('sha256=')) return false;
@@ -83,6 +83,7 @@ async function processWebhook(body: any): Promise<void> {
     } else {
       inbound = item as Inbound;
     }
+    if (inbound.externalId && whatsappConfigured()) void showTyping(inbound.externalId).catch(() => {}); // only a nicety: never holds up the answer
     await handleInbound(inbound);
   }
 }

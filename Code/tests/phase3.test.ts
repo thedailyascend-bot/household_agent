@@ -116,7 +116,7 @@ test('free text -> location -> exactly 2 ranked + 1 new are alerted, with area o
   const a = await alertsOf(r.id, 1);
   assert.deepEqual(a.map((x) => x.full_name).sort(), ['Arun New', 'Ravi Kumar', 'Suresh Babu']); // nearest 2 established + 1 new
   assert.deepEqual(a.map((x) => x.slot).sort(), ['new', 'ranked', 'ranked']);
-  assert.match(bodyText(await lastOut(anitha)), /Checking 3 verified people/);
+  assert.match(bodyText(await lastOut(anitha)), /checking with 3 verified people/);
   for (const x of a) {
     const alert = await lastOut(x.phone);
     assert.equal(alert.kind, 'buttons');
@@ -131,9 +131,10 @@ test('"Available" -> customer sees name, badge, distance (no number) -> picks ->
   const [ravi] = (await alertsOf(r.id, 1)).filter((x) => x.full_name === 'Ravi Kumar');
   const [arun] = (await alertsOf(r.id, 1)).filter((x) => x.full_name === 'Arun New');
   await tap(ravi.phone, `job:avail:${ravi.id}`);
-  assert.match(bodyText(await lastOut(ravi.phone)), /customer is choosing/);
+  const thanks = (await outs(ravi.phone)).slice(-2).map(bodyText).join('\n'); // the photo reminder, then "when can you reach?"
+  assert.match(thanks, /customer is choosing/); assert.match(thanks, /When can you reach/);
   const offer = await lastOut(anitha);
-  assert.match(bodyText(offer), /Ravi Kumar is available/);
+  assert.match(bodyText(offer), /Ravi Kumar, your [\w ]+, is free/);
   assert.match(bodyText(offer), /ID Verified · 12 jobs/);
   assert.ok(!bodyText(offer).includes(ravi.phone.slice(2)), 'no number before the pick');
   await tap(arun.phone, `job:avail:${arun.id}`);
@@ -183,7 +184,7 @@ test('no choice within 3 minutes of the first "Available" -> highest-ranked resp
   assert.equal(done.status, 'assigned');
   assert.equal(done.auto_assigned, true);
   assert.equal(Number(done.assigned_member_id), est1.id); // same score: the nearest wins
-  assert.match(bodyText((await outs(kala)).at(-3)), /did not choose within 3 minutes/);
+  assert.match(bodyText((await outs(kala)).at(-3)), /did not hear from you for 3 minutes/);
 });
 
 test('silence: next 3 every 3 minutes, at most 3 rounds, then an honest answer and a demand-log entry', async () => {
@@ -231,7 +232,7 @@ test('one open request at a time', async () => {
   const p = await customer('Twice');
   await text(p, 'pipe leak today in Ambattur OT');
   await text(p, 'fan not working today in Ambattur OT');
-  assert.match(bodyText(await lastOut(p)), /already have an open request/);
+  assert.match(bodyText(await lastOut(p)), /still asking for a Plumber.*look for this instead: Electrician/);
   assert.equal((await q("select 1 from requests where seeker_phone = $1 and status in ('searching', 'offered')", [p])).length, 1);
   await text(p, 'CANCEL');
 });

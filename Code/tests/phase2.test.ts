@@ -59,6 +59,8 @@ async function registerWorker(phone: string, name: string, idType = 'aadhaar_mas
   await text(phone, '1990');
   await tap(phone, `reg:cat:${await catId('plumber')}`);
   await say(phone, { kind: 'location', lat: 13.1143, lng: 80.1548, name: 'Ambattur OT' });
+  await text(phone, '8 years');
+  await text(phone, 'pipe leaks, bathroom fittings');
   await text(phone, 'Suresh 98765 43210');
   await tap(phone, 'reg:id:photo');
   await tap(phone, `reg:idt:${idType}`);
@@ -152,6 +154,7 @@ test('a worker can share a contact card as the reference (typed still works)', a
   await text(w, '1991');
   await tap(w, `reg:cat:${await catId('plumber')}`);
   await say(w, { kind: 'location', lat: 13.1143, lng: 80.1548, name: 'Ambattur OT' });
+  await text(w, '5'); await text(w, '-');
   assert.match((await lastOut(w)).body.text, /Share their contact/);
   // A card with a landline or no usable number is refused with a clear hint; the step stays open.
   await say(w, { kind: 'contact', name: 'Office', number: '044 2625 1111' });
@@ -173,6 +176,7 @@ test('a worker can change the reference or location from the summary', async () 
   await text(w2, '1990');
   await tap(w2, `reg:cat:${await catId('plumber')}`);
   await say(w2, { kind: 'location', lat: 13.1143, lng: 80.1548, name: 'Ambattur OT' });
+  await text(w2, 'since 2015'); await text(w2, '-');
   await text(w2, 'Suresh 98765 43210');
   await tap(w2, 'reg:id:photo');
   await tap(w2, 'reg:idt:pan');
@@ -181,7 +185,7 @@ test('a worker can change the reference or location from the summary', async () 
   await photo(w2); // photo for customers
   await tap(w2, 'reg:edit');
   const rows = (await lastOut(w2)).body.sections[0].rows.map((r: any) => r.id);
-  assert.deepEqual(rows, ['reg:edit:name', 'reg:edit:birth_year', 'reg:edit:category', 'reg:edit:location', 'reg:edit:reference', 'reg:edit:id', 'reg:edit:selfie', 'reg:edit:profile_photo', 'reg:edit:back']);
+  assert.deepEqual(rows, ['reg:edit:name', 'reg:edit:birth_year', 'reg:edit:category', 'reg:edit:location', 'reg:edit:experience', 'reg:edit:reference', 'reg:edit:id', 'reg:edit:selfie', 'reg:edit:profile_photo', 'reg:edit:back']);
   await tap(w2, 'reg:edit:reference');
   await say(w2, { kind: 'contact', name: 'Selvam', number: '+91 90000 90011' });
   assert.match((await lastOut(w2)).body.text, /Reference: Selvam \(…0011\)[\s\S]*Submit for checking/);

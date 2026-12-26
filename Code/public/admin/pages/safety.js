@@ -2,11 +2,11 @@
 // Appeals: 48 hours, with a reason the member will see. Silent signals: things nobody reported.
 // Laid out like Home: a one-line summary and four numbers, then each decision as its own card that
 // says in plain words what happened, what each button does, and how long is left.
-import { api, el, icon, fmtTime, ago, ask, avatar, detailPopup } from '../app.js';
+import { api, el, icon, fmtTime, ago, ask, avatar, detailPopup, scrollPanelTo, toast } from '../app.js';
 
-const REASON = { late: 'Came late', rude: 'Rude', untidy: 'Untidy work', overcharged: 'Overcharged', unfinished: 'Did not finish',
+export const REASON = { late: 'Came late', rude: 'Rude', untidy: 'Untidy work', overcharged: 'Overcharged', unfinished: 'Did not finish',
   theft: 'Theft', harassment: 'Harassment or threat', fraud: 'Fraud', advance_payment: 'Demanded advance money', other: 'Something else', no_show: 'Nobody came' };
-const LEVEL = { minor: ['Minor', 'lv-minor'], major: ['Major · strike', 'lv-major'], critical: ['Critical', 'lv-critical'] };
+export const LEVEL = { minor: ['Minor', 'lv-minor'], major: ['Major · strike', 'lv-major'], critical: ['Critical', 'lv-critical'] };
 const SIGNAL = {
   no_show: ['Customer said nobody came', 'A member was matched but did not turn up.'],
   false_available: ['Shop said "Available" but did not have it', 'The customer went and the item was not in stock.'],
@@ -43,7 +43,7 @@ function deadline(created, dueAt, overdue, hours) {
 
 function reportCard(r) {
   const note = el('textarea', { rows: 2, placeholder: 'Your reason, in plain words. The member will see it.' });
-  return el('article', { class: `dcard ${r.level}` },
+  return el('article', { class: `dcard ${r.level}`, 'data-report': r.id },
     el('div', { class: 'dc-top' },
       who(r.member, r.member_id, `${ROLE[r.role] ?? ''}${r.member_status === 'suspended' ? ' · paused until you decide' : ''}`),
       el('span', { class: `lv ${LEVEL[r.level][1]}` }, LEVEL[r.level][0])),
@@ -136,7 +136,7 @@ async function draw() {
         el('p', { class: 'sec-sub' }, 'Every report from customers, newest first. Dismiss one if the customer was wrong.'),
         d.recent.length ? el('ul', { class: 'glist reports' }, d.recent.map((r) => {
           const note = el('input', { type: 'text', placeholder: 'Reason (member sees it)', class: 'mini-in' });
-          return el('li', {}, el('div', {},
+          return el('li', { 'data-report': r.id }, el('div', {},
             el('span', { class: `lv-dot ${r.level}` }),
             el('span', { class: 'gl-t' }, `${REASON[r.reason] ?? r.reason} · ${r.member}`,
               el('small', {}, `${LEVEL[r.level][0]} · ${fmtTime(r.created_at)} · ${r.status === 'open' ? 'waiting for you' : r.status === 'confirmed' ? `counts${r.points ? ` (−${r.points} points)` : ''}` : 'dismissed'}${r.review_note ? ` · "${r.review_note}"` : ''}`)),
@@ -150,5 +150,18 @@ export async function render(el_, tools) {
   root = el_;
   tools.append(el('button', { onclick: draw }, icon('refresh'), 'Refresh'));
   await draw();
+  // after the page has faded in and the panel is back at the top
+  if (window.pageSub) setTimeout(() => root.isConnected && goTo(window.pageSub, false), 60);
+}
+/** '#safety/report-12' (from the bell): scroll to that report and light it up for a moment. */
+export async function goTo(sub, redraw = true) {
+  const id = /^report-(\d+)$/.exec(sub ?? '')?.[1];
+  if (!id) return;
+  if (redraw) await draw();
+  const box = root.querySelector(`[data-report="${id}"]`); // the decision card comes first, then the list of all reports
+  if (!box) { toast('That report is no longer in the list.'); return; }
+  scrollPanelTo(box);
+  const glow = { boxShadow: '0 0 0 3px #d6248f', borderRadius: getComputedStyle(box).borderRadius };
+  box.animate([glow, glow, { boxShadow: '0 0 0 3px transparent', borderRadius: glow.borderRadius }], { duration: 2600 });
 }
 export const onLive = () => root?.isConnected && draw();

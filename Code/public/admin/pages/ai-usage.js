@@ -6,7 +6,7 @@ import { api, el, fmtTime, table, tag, toast, ask } from '../app.js';
 // is about 1/88 of a dollar, so two fewer are enough (never below 2).
 let RATE = 88;
 const usd = (n, d = 5) => `₹${(Number(n || 0) * RATE).toLocaleString('en-IN', { minimumFractionDigits: Math.max(2, d - 2), maximumFractionDigits: Math.max(2, d - 2) })}`;
-const PURPOSE = { reader: 'Read a request', guide: 'Answered a question', answer: 'Other reply', test: 'Test from Settings' };
+const PURPOSE = { first: 'First words, before the notice', decide: 'Decided what to do', read: 'Read before a fixed answer', verify: 'Checked photos of someone joining', reader: 'Read a request', guide: 'Answered a question', answer: 'Other reply', test: 'Test from Settings' };
 
 // A round meter: the share of a limit used, green under 70%, amber under 90%, red from 90%.
 const SVG = 'http://www.w3.org/2000/svg';
@@ -141,12 +141,12 @@ async function draw(box) {
     : el('p', { class: 'muted' }, 'Nothing this month yet.');
   const recent = d.recent.length
     ? table([
-      { label: 'When', render: (r) => fmtTime(r.at) },
-      { label: 'What for', render: (r) => PURPOSE[r.purpose] ?? r.purpose },
-      { label: 'Who', render: (r) => r.contactRef ?? '–' },
-      { label: 'Tokens in / out', render: (r) => (r.status === 'blocked' || r.status === 'reused' ? '–' : `${r.inTok}${r.cacheRead ? ` + ${r.cacheRead} cached` : r.cacheWrite ? ` + ${r.cacheWrite} to cache` : ''} / ${r.outTok}`) },
+      { label: 'When', m: 'plain', render: (r) => fmtTime(r.at) },
+      { label: 'What for', m: 'main', render: (r) => PURPOSE[r.purpose] ?? r.purpose },
+      { label: 'Who', m: 'plain', render: (r) => r.contactRef ?? '–' },
+      { label: 'Tokens in / out', m: 'plain', render: (r) => (r.status === 'blocked' || r.status === 'reused' ? '–' : `${r.inTok}${r.cacheRead ? ` + ${r.cacheRead} cached` : r.cacheWrite ? ` + ${r.cacheWrite} to cache` : ''} / ${r.outTok}`) },
       { label: 'Cost', num: true, render: (r) => usd(r.cost, 6) },
-      { label: 'Result', render: (r) => el('span', {}, tag(r.status, r.status === 'ok' || r.status === 'reused' ? 'real' : r.status === 'blocked' ? 'pending' : 'failed'), r.note ? el('span', { class: 'muted small' }, ` ${r.note}`) : null) },
+      { label: 'Result', m: 'end', render: (r) => el('span', {}, tag(r.status, r.status === 'ok' || r.status === 'reused' ? 'real' : r.status === 'blocked' ? 'pending' : 'failed'), r.note ? el('span', { class: 'muted small' }, ` ${r.note}`) : null) },
     ], d.recent)
     : el('p', { class: 'muted' }, 'No AI calls yet.');
 

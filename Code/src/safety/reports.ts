@@ -178,7 +178,7 @@ export async function fileReport(target: number | { leadId: number; memberId: nu
         [lead.leadId, reporterPhone, lead.memberId])).rows[0]
       : (await tx.query<any>(
         `select q.id, null::bigint as lead_id, q.ref, q.assigned_member_id, q.assigned_at from requests q
-         where q.id = $1 and q.seeker_phone = $2 and q.status = 'assigned' and q.assigned_member_id is not null for update`,
+         where q.id = $1 and q.seeker_phone = $2 and (q.status = 'assigned' or (q.status = 'cancelled' and q.closed_reason = 'changed_person')) and q.assigned_member_id is not null for update`,
         [target, reporterPhone])).rows[0];
     if (!r) return { kind: 'not_allowed' };
     if (now.getTime() - new Date(r.assigned_at).getTime() > RULES.reportDays * DAY) return { kind: 'too_late' };

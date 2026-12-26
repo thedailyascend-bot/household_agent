@@ -1,10 +1,11 @@
 // Dashboard: billing. Shows the master switch (.env), each category's switch, the rules, members'
-// modes, money in and out. Announcing is a person's confirmed, logged action (30 days' notice).
-import { currentAdmin } from './auth.js';
+// modes, money in and out. Announcing (30 days' notice) and then starting to charge are each a person's
+// logged action, confirmed by typing the words and their own password.
+import { currentAdmin, passwordRefused } from './auth.js';
 import express, { type Router } from 'express';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
-import { announce, switchOff } from '../billing/announce.js';
+import { announce, canStart, startCharging, switchOff } from '../billing/announce.js';
 import { switchOnNumbers } from '../billing/switchon.js';
 import { balance, categories, entitlement } from '../billing/billing.js';
 import { EARLY_DISCOUNT_PCT, FREE, LISTING_FEE, MONTHLY, NOTICE_DAYS, PRICE_LOCK_MONTHS, SHOP_PRICE_AFTER_INTRO, TEN_X, WALLET, type BillRole } from '../billing/rules.js';
@@ -32,7 +33,7 @@ export function billingAdminRouter(): Router {
        from payments p left join members m on m.id = p.member_id order by p.id desc limit 100`)).rows;
     res.json({
       masterSwitch: config.billingEnabled,
-      categories: ROLES.map((role) => ({ role, ...(cats.get(role) ?? {}) })),
+      categories: ROLES.map((role) => ({ role, ...(cats.get(role) ?? {}), canStart: canStart(cats.get(role)) })),
       rules: { MONTHLY, SHOP_PRICE_AFTER_INTRO, LISTING_FEE, WALLET, FREE, TEN_X, NOTICE_DAYS, PRICE_LOCK_MONTHS, EARLY_DISCOUNT_PCT },
       members: rows, money, payments,
     });
@@ -53,12 +54,18 @@ export function billingAdminRouter(): Router {
     const role = req.params.role as BillRole;
     if (!ROLES.includes(role)) { res.status(400).json({ error: 'Unknown category' }); return; }
     try {
-      if (req.params.action === 'announce') {
-        if (req.body?.confirm !== `ANNOUNCE ${role.toUpperCase()}`) { res.status(400).json({ error: `Type ANNOUNCE ${role.toUpperCase()} to confirm` }); return; }
-        res.json(await announce(role, currentAdmin()));
+      const action = req.params.action;
+      if (action === 'announce' || action === 'start') {
+        const words = `${action.toUpperCase()} ${role.toUpperCase()}`;
+        if (req.body?.confirm !== words) { res.status(400).json({ error: `Type ${words} to confirm` }); return; }
+        const refused = await passwordRefused(req.body?.password);
+        if (refused) { res.status(refused.status).json({ error: refused.error }); return; }
+        if (action === 'announce') { res.json(await announce(role, currentAdmin())); return; }
+        await startCharging(role, currentAdmin());
+        res.json({ ok: true });
         return;
       }
-      if (req.params.action === 'off') { await switchOff(role, currentAdmin()); res.json({ ok: true }); return; }
+      if (action === 'off') { await switchOff(role, currentAdmin()); res.json({ ok: true }); return; }
       res.status(400).json({ error: 'Unknown action' });
     } catch (e: any) {
       res.status(409).json({ error: e.message });

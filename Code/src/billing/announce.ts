@@ -1,6 +1,7 @@
 // Switching a category on (PDF p2, p7, p8): a person announces it (needs BILLING_ENABLED=true); every
 // member of that role gets a notice WITH their own earnings figures (the report comes before the price);
-// charging can start 30 days later, and each member is charged only 30 days after THEIR notice arrived.
+// 30 days later a person may start charging (it never starts by itself), and each member is charged only
+// 30 days after THEIR notice arrived.
 // A daily job sends notices to members who joined later, and the daily digest to free-tier shops.
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
@@ -11,7 +12,7 @@ import { cancelJobs, enqueue, registerJobHandler } from '../jobs/queue.js';
 import { send } from '../messaging/outbox.js';
 import { templateMessage } from '../messaging/templates.js';
 import { monthOf, monthStats } from '../reports/monthly.js';
-import { categories, entitlement, monthlyPrice } from './billing.js';
+import { categories, entitlement, monthlyPrice, type BillingRow } from './billing.js';
 import { FREE, LISTING_FEE, NOTICE_DAYS, WALLET, type BillRole } from './rules.js';
 
 const DAY = 86400_000;
@@ -39,7 +40,7 @@ async function sendNotice(memberId: number, role: BillRole, chargingFrom: Date):
   return status;
 }
 
-/** A person announces charging for a role: notices go out now; charging may start in 30 days. */
+/** A person announces charging for a role: notices go out now; a person may start charging in 30 days. */
 export async function announce(role: BillRole, admin: string): Promise<{ notices: number; delivered: number; chargingFrom: Date }> {
   if (!config.billingEnabled) throw new Error('Billing is switched off in .env (BILLING_ENABLED=false). Nothing can be announced.');
   const db = await getDb();
@@ -48,7 +49,6 @@ export async function announce(role: BillRole, admin: string): Promise<{ notices
   const row = (await db.query("update billing_categories set status = 'announced', announced_at = $2, charging_from = $3, changed_by = $4, updated_at = $2 where role = $1 and status = 'off' returning role",
     [role, now, from, admin])).rows[0];
   if (!row) throw new Error('This category is already announced or on');
-  await enqueue({ type: 'billing.switch_on', key: `billing:${role}:on`, runAt: from, payload: { role } });
   await audit({ actor: admin, action: 'billing.announced', reason: role, data: { chargingFrom: from.toISOString() } });
   const ids = (await db.query<{ id: number }>("select id from members where role = $1 and status = 'verified'", [role])).rows.map((r) => Number(r.id));
   let delivered = 0;
@@ -63,13 +63,27 @@ export async function switchOff(role: BillRole, admin: string): Promise<void> {
   await audit({ actor: admin, action: 'billing.switched_off', reason: role });
 }
 
-// The date announced by a person arrives: the category goes on (each member still has their own 30 days).
-registerJobHandler('billing.switch_on', async (p) => {
+/** The announced date has arrived, so a person may start charging. */
+export const canStart = (c?: BillingRow): boolean =>
+  !!c && c.status === 'announced' && !!c.charging_from && new Date(c.charging_from) <= clock.now();
+
+/** A person starts charging, once the 30 days are over (each member still has their own 30 days). */
+export async function startCharging(role: BillRole, admin: string): Promise<void> {
+  if (!config.billingEnabled) throw new Error('Billing is switched off in .env (BILLING_ENABLED=false). Charging cannot start.');
   const db = await getDb();
-  const r = (await db.query("update billing_categories set status = 'on', updated_at = $2 where role = $1 and status = 'announced' and charging_from <= $2 returning role",
-    [p.role, clock.now()])).rows[0];
-  if (r) await audit({ actor: 'system', action: 'billing.switched_on', reason: String(p.role), data: { announcedBy: 'see billing.announced' } });
-});
+  const r = (await db.query("update billing_categories set status = 'on', changed_by = $3, updated_at = $2 where role = $1 and status = 'announced' and charging_from <= $2 returning role",
+    [role, clock.now(), admin])).rows[0];
+  if (!r) {
+    const c = (await categories(db)).get(role);
+    throw new Error(c?.status === 'on' ? 'Charging has already started for this category'
+      : c?.status === 'announced' && c.charging_from ? `The ${NOTICE_DAYS} days' notice is not over. Charging can start from ${dateText(c.charging_from, 'en')}.`
+      : 'Announce charging for this category first');
+  }
+  await audit({ actor: admin, action: 'billing.switched_on', reason: role });
+}
+
+// Older announcements queued this job to start charging by itself. Now only a person starts it.
+registerJobHandler('billing.switch_on', async () => {});
 
 // ---------------------------------------------------------------- daily: late notices + shop digest
 const JOB = 'billing.daily';

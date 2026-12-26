@@ -7,6 +7,8 @@ import { parsePrice, type PType } from './listings.js';
 export type PropertyWant = 'rent' | 'buy' | 'rent_out' | 'sell';
 
 export interface PropertyRead {
+  /** A change to the search whose results they are looking at (the AI read it so): the rest of it is kept. */
+  change?: boolean;
   want: PropertyWant;
   ptype?: PType;
   bhk?: number;
@@ -48,7 +50,10 @@ export function readPropertyText(text: string): PropertyRead | null {
   if (!isProperty) return null;
   if (!rent && !rentOut && !bhkHit && JOBBY.test(s)) return null;
 
-  const want: PropertyWant = rentOut ? 'rent_out' : sell ? 'sell' : rent ? 'rent' : 'buy';
+  // "2bhk house in Padi": neither rent nor buy is said. The budget tells (15k is a rent), else the chat asks.
+  const said = budgetOf(s.replace(BHK, ' '));
+  if (!rentOut && !sell && !rent && !buy && said === undefined) return null;
+  const want: PropertyWant = rentOut ? 'rent_out' : sell ? 'sell' : rent || (!buy && said! < 200_000) ? 'rent' : 'buy';
   const ptype = TYPES.find(([, re]) => re.test(s))?.[0];
   const bhk = bhkHit ? Math.min(4, Number(bhkHit[1])) : undefined;
   return { want, ptype, bhk, budget: budgetOf(s.replace(BHK, ' ')), place: findPlace(text) };

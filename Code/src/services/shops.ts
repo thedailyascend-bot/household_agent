@@ -23,7 +23,7 @@ registerFollowup('shop', async (r) => {
     [r.assigned_member_id, r.seeker_phone])).rows[0];
   if (!x) return;
   return send(r.seeker_phone, templateMessage('shop_followup', x.lang, [x.shop, r.description || '-'],
-    [`fb:stock:yes:${r.id}`, `fb:stock:no:${r.id}`, `fb:stock:skip:${r.id}`]));
+    [`fb:stock:yes:${r.id}`, `fb:stock:no:${r.id}`, `fb:stock:skip:${r.id}`]), { unasked: true });
 });
 
 const OUTCOME = { had_it: 'completed', partial: 'completed', not_in_stock: 'problem', did_not_go: null } as const;

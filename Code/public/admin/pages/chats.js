@@ -13,7 +13,7 @@ async function drawList() {
   tab.set(Object.fromEntries(TABS.map(([v]) => [v, all.filter(test[v]).length])));
   const rows = all.filter(test[tab.value]);
   shown = rows;
-  meta.replaceChildren(`${rows.length} ${rows.length === 1 ? 'person' : 'people'} · newest message first${rows.length ? ' · click one to read the chat (opening is logged)' : ''}`);
+  meta.replaceChildren(el('span', {}, `${rows.length} ${rows.length === 1 ? 'person' : 'people'} · newest message first`, rows.length ? el('span', { class: 'pc' }, ' · click one to read the chat (opening is logged)') : null));
   if (!rows.length) return listBox.replaceChildren(empty(search.value.trim() ? 'Nobody matches' : 'No chats yet', search.value.trim() ? 'Try a name or the last digits of the number.' : 'Everyone who writes to the agent on WhatsApp (or the simulator) appears here.', 'chats'));
   listBox.replaceChildren(el('ul', { class: 'inbox' }, rows.map((r) => {
     const fresh = r.last_message_at && window.appNow - new Date(r.last_message_at) < 3600000;
@@ -46,7 +46,7 @@ export async function showChat(detailBox, phone) {
     summarize(m.body),
     m.body.kind === 'buttons' ? el('div', { class: 'opts' }, m.body.buttons.map((b) => `[${b.title}]`).join(' ')) : null,
     m.body.kind === 'list' ? el('div', { class: 'opts' }, m.body.sections.flatMap((s) => s.rows).map((r) => `• ${r.title}`).join('\n')) : null,
-    m.body.kind === 'image' && m.body.private ? el('div', { class: 'muted small' }, `(${m.body.purpose === 'signboard' ? 'signboard' : 'verification'} photo: see the member page)`) : null,
+    (m.body.kind === 'image' || m.body.purpose === 'trade_proof') && m.body.private ? el('div', { class: 'muted small' }, `(${{ signboard: 'signboard', trade_proof: 'proof of work' }[m.body.purpose] ?? 'verification'} photo: see the member page)`) : null,
     m.body.kind === 'image' && m.body.file ? el('div', {}, el('a', { href: `/admin/api/messages/${m.id}/photo`, target: '_blank' }, 'open photo (logged)')) : null,
     el('div', { class: 'meta' }, fmtTime(m.created_at), m.status !== 'sent' && m.status !== 'received' ? [' · ', tag(m.status, m.status)] : null, m.error ? ` ${m.error}` : ''),
   )) : el('div', { class: 'empty' }, 'No messages'));

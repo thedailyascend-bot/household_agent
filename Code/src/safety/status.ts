@@ -1,0 +1,94 @@
+// "Where is he?", "any update?": where their request or booking stands. With more than one booking the name or the
+// trade in their words says which; if it does not, the chat asks. Asked again, it does not repeat itself: it says
+// so and offers the next step.
+import { getDb } from '../db/index.js';
+import { t, type Lang, type TextKey } from '../i18n.js';
+import { clock } from '../clock.js';
+import { send } from '../messaging/outbox.js';
+import { isStatusQuestion, lastRequest, offer, registerAction, requestById, reqVars, type LastRequest } from '../conversation/actions.js';
+import { registerSureText, type Ctx } from '../conversation/router.js';
+import { midSentence, openRequestOf } from '../services/engine.js';
+import { current, openMatches, pointsAt, whichMatch, whichOptions } from './matches.js';
+
+const phoneText = (p: string) => '+' + p.replace(/^(\d{2})(\d{5})(\d+)$/, '$1 $2 $3');
+
+registerAction({
+  name: 'request_status',
+  about: 'Where their request or booking stands, incl. "is he on the way", "how long", or changing the time AFTER a match.',
+  rule: (t) => isStatusQuestion(t),
+  plan: async (ctx, _value, picked) => {
+    const last = await lastRequest(ctx.phone);
+    if (!last) return null; // nothing asked yet: not theirs to check
+    if (picked) return { arg: picked };
+    const all = await openMatches(ctx.phone);
+    const said = pointsAt(ctx.text, all);
+    // still being looked for: that is the news, unless they name someone already booked
+    if (['searching', 'offered'].includes(last.status) && said.length !== 1) return { arg: String(last.id) };
+    const w = whichMatch(ctx.text, all);
+    if (w.many && current(all).length > 1) return { arg: '', question: ctx.t('which_status'), which: whichOptions(ctx, w.many) };
+    return { arg: String(w.one?.id ?? last.id) };
+  },
+  run: async (ctx, arg) => {
+    const r = (arg && (await requestById(ctx.phone, Number(arg)))) || (await lastRequest(ctx.phone));
+    if (!r) return ctx.reply(ctx.t('act_st_none'));
+    await tellStatus(ctx, r);
+  },
+});
+
+/** Asks the worker for a time, at most every 30 minutes. The answer goes to the customer (flows/workerSays.ts). */
+async function askWorker(r: LastRequest): Promise<boolean> {
+  const db = await getDb();
+  const w = (await db.query<{ id: number; phone: string; lang: Lang; cat_en: string; cat_ta: string }>(
+    `select a.id, m.phone, k.lang, c.name_en as cat_en, c.name_ta as cat_ta from requests q join alerts a on a.id = q.assigned_alert_id join members m on m.id = a.member_id
+     join contacts k on k.phone = m.phone join categories c on c.id = q.category_id where q.id = $1`, [r.id])).rows[0];
+  if (!w) return false;
+  const lately = (await db.query("select 1 from messages where phone = $1 and direction = 'out' and body::text like $2 and body::text like $3 and created_at > $4 limit 1",
+    [w.phone, `%eta:${w.id}:%`, `%${t(w.lang, 'eta_waiting').slice(0, 20)}%`, new Date(clock.now().getTime() - 30 * 60_000)])).rows.length;
+  if (lately) return true;
+  return (await send(w.phone, { kind: 'buttons', text: t(w.lang, 'eta_waiting', { category: w.lang === 'ta' ? w.cat_ta : w.cat_en, area: r.location_name ?? '' }),
+    buttons: [['h1', 'eta_h1'], ['h2', 'eta_h2'], ['eve', 'eta_eve']].map(([c, k]) => ({ id: `eta:${w.id}:${c}`, title: t(w.lang, k as TextKey) })) })) === 'sent';
+}
+
+async function tellStatus(ctx: Ctx, r: LastRequest): Promise<void> {
+  const db = await getDb();
+  // matched: who, and the number to call. The chat cannot see where they are, so it says so plainly.
+  const who = r.status === 'assigned' && r.assigned_member_id ? (await db.query<{ name: string; phone: string; eta: string | null }>(
+    `select coalesce(m.business_name, m.full_name) as name, m.phone, a.eta from requests q join members m on m.id = q.assigned_member_id
+     left join alerts a on a.id = q.assigned_alert_id where q.id = $1`, [r.id])).rows[0] : undefined;
+  // someone is free and nobody is chosen yet: said plainly, with the people to tap, not "see the message above"
+  const free = r.status === 'offered' ? (await db.query<{ id: number; name: string }>(`select a.id, coalesce(m.business_name, m.full_name) as name from alerts a join members m on m.id = a.member_id
+    where a.request_id = $1 and a.response = 'available' order by a.responded_at, a.id limit 3`, [r.id])).rows : [];
+  if (free.length) return ctx.reply({ kind: 'buttons', text: ctx.t('act_st_pick', { ...reqVars(ctx, r), names: free.map((f) => f.name).join(', ') }),
+    buttons: free.map((f) => ({ id: `job:pick:${f.id}`, title: [...f.name].slice(0, 20).join('') })) });
+  if (!who) return ctx.reply(ctx.t(`act_st_${r.status}` as TextKey, reqVars(ctx, r)));
+  const vars = { ...reqVars(ctx, r), name: who.name, phone: phoneText(who.phone) };
+  const body = (await db.query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [ctx.phone])).rows[0]?.body;
+  const last = String((typeof body === 'string' ? JSON.parse(body) : body)?.text ?? '');
+  const shop = r.module === 'shop';
+  // the same question again: they are still waiting, so the next step comes first, not the same lines
+  const again = last.includes(vars.phone) && last.includes(who.name);
+  // a third time: what was done, in new words; then the other person is one tap away
+  const third = again && !shop && !who.eta && last.startsWith(ctx.t('act_st_again', vars).slice(0, 25));
+  if (third && (await askWorker(r))) return ctx.reply({ kind: 'buttons', text: ctx.t('act_st_noanswer', vars), buttons: [
+    { id: `act:yes:change_person:${r.id}`, title: ctx.t('chg_btn_other') }, { id: `rep:${r.id}:start`, title: ctx.t('btn_report') }] });
+  if (again && [shop ? 'act_st_again_shop' : 'act_st_again', 'act_st_noanswer'].some((k) => last.startsWith(ctx.t(k as TextKey, vars).slice(0, 25))) && (await offer(ctx, 'change_person', r.description ?? ''))) return;
+  const asked = again && !shop && !who.eta && (await askWorker(r));
+  const text = again ? ctx.t(shop ? 'act_st_again_shop' : 'act_st_again', vars) + (asked ? `\n\n${ctx.t('act_st_asked', vars)}` : '')
+    : ctx.t(shop ? 'act_st_with_shop' : 'act_st_with', { ...vars, category: midSentence(vars.category) }) + (who.eta && !shop ? `\n\n${ctx.t('act_st_eta', { name: who.name, eta: who.eta })}` : '');
+  await ctx.reply({ kind: 'buttons', text, buttons: [
+    { id: `act:yes:change_person:${r.id}`, title: ctx.t('chg_btn_other') }, { id: `rep:${r.id}:start`, title: ctx.t('btn_report') }] });
+}
+
+// "He has not come yet, when exactly will he reach?": they ask for a time, so that is answered (and the worker is
+// asked), not "shall I record that he did not come?".
+const WHEN = /\bwhen (exactly |only )?(will|can|is) (\w+ ){1,3}(reach|come|coming|arriv\w*|be here)\b|\bwhat time (will|can|is) (\w+ ){1,3}(reach|come|coming|arriv\w*)\b|\b(eppo|eppa|epo) (varuvar|varuvaar|varuvanga)\b|எப்போ(து)? வருவ/i;
+/** "Can you confirm Karthik is coming today?": about the booking they have, never a second booking. */
+const COMING = /\b(confirm|is|are|will) (?:if |that )?(\w+ ){1,3}(is |are |will be |be |definitely |really |still )*(coming|come)\b/i;
+const INSTEAD = /\b(another|someone else|somebody else|other (person|plumber|electrician|carpenter|painter|mechanic)|cancel|vera)\b|வேற/i;
+registerSureText(async (ctx) => {
+  if (!(WHEN.test(ctx.text) || COMING.test(ctx.text)) || INSTEAD.test(ctx.text)) return false;
+  const all = await openMatches(ctx.phone);
+  if (!WHEN.test(ctx.text) && !pointsAt(ctx.text, all).length && !/\b(he|she|they)\b/i.test(ctx.text)) return false;
+  // another search may be open: then only when they name the one they booked
+  return all.length > 0 && (pointsAt(ctx.text, all).length === 1 || !(await openRequestOf(ctx.phone))) && offer(ctx, 'request_status');
+}, 45);

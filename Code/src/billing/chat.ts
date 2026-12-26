@@ -116,7 +116,7 @@ setReleaseHooks(
     const monthStart = new Date(Date.UTC(new Date(clock.now().getTime() + 5.5 * 3600_000).getUTCFullYear(), new Date(clock.now().getTime() + 5.5 * 3600_000).getUTCMonth(), 1) - 5.5 * 3600_000);
     const spent = await walletSpendThisMonth(db, m.ref, monthStart);
     const price = (await monthlyPrice(db, memberId)).price;
-    if (spent > price && spent - info.amount <= price) await send(m.phone, templateMessage('plan_offer', m.lang, [String(spent), String(price)]));
+    if (spent > price && spent - info.amount <= price) await send(m.phone, templateMessage('plan_offer', m.lang, [String(spent), String(price)]), { unasked: true });
   },
 );
 

@@ -30,6 +30,10 @@ const MARKER = path.join(DEMO_DIR, 'DEMO-DATABASE.txt');
 
 const CENTRE = { lat: 13.1143, lng: 80.1548 }; // Ambattur OT
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const GOOD_AT: Record<string, string> = {
+  plumber: 'pipe leaks, bathroom fittings, motor repair', electrician: 'wiring, fan and light fitting, MCB faults', ac: 'AC service, gas filling, fridge repair',
+  carpenter: 'door repair, hinges and locks, modular shelves', painter: 'wall painting, damp walls, wood polish',
+};
 const PEOPLE: { role: 'worker' | 'shop'; name: string; business?: string; cat: string; dLat: number; dLng: number; place: string }[] = [
   { role: 'worker', name: 'Ravi Kumar', cat: 'plumber', dLat: 0.002, dLng: 0.001, place: 'Ambattur OT' },
   { role: 'worker', name: 'Suresh Babu', cat: 'plumber', dLat: -0.004, dLng: 0.003, place: 'Ambattur Estate' },
@@ -102,6 +106,8 @@ async function seed(fresh: boolean): Promise<void> {
           category: { kind: 'choice', id: `reg:cat:${await catId(p.cat)}`, title: p.cat },
           location: { kind: 'location', lat: CENTRE.lat + p.dLat, lng: CENTRE.lng + p.dLng, name: p.place },
           signboard: { kind: 'image', dataUrl: PNG },
+          experience: { kind: 'text', text: String(3 + ((made * 5) % 14)) },
+          about: { kind: 'text', text: GOOD_AT[p.cat] ?? '-' },
           reference: { kind: 'text', text: 'Selvam 98765 43210' },
           id_method: { kind: 'choice', id: 'reg:id:photo', title: 'photo' },
           id_type: { kind: 'choice', id: 'reg:idt:aadhaar_masked', title: 'Aadhaar' },

@@ -1,12 +1,16 @@
 // Conversation router. Order: global commands -> menu choices -> active flow -> free text -> menu.
 // Later phases plug in with registerCommand / registerFlow / setFreeTextHandler.
+import { inTurn, keepPrivate } from './turn.js';
 import { clock } from '../clock.js';
 import { aiDecide, aiGuide, aiOn, looksLikeQuestion } from '../services/ai.js';
 import { getLimits } from '../services/aiUsage.js';
 import { memoryOf } from '../memory.js';
+import { findPlace } from '../services/places.js';
+import { chatHistory, hideChatSoFar, PRIVATE_FLOWS, redactor } from './history.js';
 import type { Understanding } from '../services/understand.js';
 import type { PropertyRead } from '../property/readText.js';
 import { floodCheck } from '../ops/flood.js';
+import { NO, openQuestion, typedTap, YES } from './typedTap.js';
 import { istHour, raiseTeamAlert } from '../ops/teamAlerts.js';
 import { getDb } from '../db/index.js';
 import { t, type Lang, type TextKey } from '../i18n.js';
@@ -30,6 +34,10 @@ export interface Ctx {
   clearState(): Promise<void>;
   startFlow(name: string): Promise<void>;
   showMenu(prefix?: string): Promise<void>;
+  /** The AI's own line goes in front of the next question. */
+  said?: boolean;
+  /** What was kept with the question they just answered yes to. */
+  asked?: Record<string, any>;
 }
 
 export interface Flow {
@@ -38,6 +46,20 @@ export interface Flow {
   /** Steps where a typed answer is expected (a price, an area, a description). At any other step a clear new
    *  request in typed words ("need 3 m PVC pipe") leaves this flow for the right one. Left out: never left. */
   typedSteps?: readonly string[];
+  /** This flow is a conversation: the AI reads every typed message first, unless the words plainly answer the
+   *  step ("Padi" at "which area?"). null: this step is plain data entry, as before. Left out: not a chat flow. */
+  chat?: {
+    plain(ctx: Ctx): boolean | null;
+    /** What is collected so far, for the AI; the trade or shop type; and what the app is waiting for. */
+    soFar(ctx: Ctx): Promise<{ text?: string; category?: string; waiting?: string }>;
+    /** The button or location request to keep under the AI's words at this step. */
+    under?(ctx: Ctx): { kind: 'location_request' } | { kind: 'buttons'; buttons: { id: string; title: string }[] } | undefined;
+  };
+  /** A typed answer a step cannot use is read by the AI before the fixed "please send ..." message. Not set
+   *  where the answers are personal (joining: name, ID, reference). */
+  aiOnRetry?: boolean;
+  /** Every typed word goes to this flow as it is (writing to the team): no AI, and "ok" taps nothing. */
+  raw?: boolean;
 }
 
 interface Command { match: (text: string) => boolean; run: (ctx: Ctx) => Promise<void>; beforeConsent: boolean }
@@ -54,10 +76,21 @@ let consentGate: ((ctx: Ctx) => Promise<boolean>) | undefined;
 export function registerCommand(match: Command['match'], run: Command['run'], opts: Opts = {}): void {
   commands.push({ match, run, beforeConsent: !!opts.beforeConsent });
 }
+/** A question that may be left out: a Skip button under it (typing - still works). */
+export const skippable = (ctx: Ctx, text: string): Outbound => ({ kind: 'buttons', text, buttons: [{ id: 'skip:', title: ctx.t('btn_skip') }] });
 /** Handles a tapped button/list row whose id starts with prefix, from any screen. */
 export function registerChoice(prefix: string, run: ChoiceHandler['run'], opts: Opts = {}): void {
   choices.push({ prefix, run, beforeConsent: !!opts.beforeConsent });
 }
+const SKIP_STEPS = new Set(['service:describe', 'register:about', 'property:l_size', 'property:l_desc', 'appeal:note']);
+registerChoice('skip:', async (ctx) => {
+  const now = flows.get(ctx.state.flow ?? '');
+  if (!SKIP_STEPS.has(`${ctx.state.flow}:${ctx.state.step}`)) return now ? now.handle(ctx) : ctx.showMenu(); // tapped twice, or an old question: the one waiting now is asked again
+  await route({ phone: ctx.phone, channel: 'sim', kind: 'text', text: '-' });
+});
+const oldTaps: { prefix: string; run: (ctx: Ctx, id: string) => Promise<boolean> }[] = [];
+/** A flow's own button that still means something later. False: treat it like any other tap. */
+export function registerOldTap(prefix: string, run: (ctx: Ctx, id: string) => Promise<boolean>): void { oldTaps.push({ prefix, run }); }
 export function registerFlow(name: string, flow: Flow): void { flows.set(name, flow); }
 /** Things the agent can do when asked in words (conversation/actions.ts). */
 export interface ActionHub {
@@ -99,8 +132,18 @@ export function setFreeTextHandler(h: typeof freeTextHandler): void { freeTextHa
 // `owner`: the flow the handler starts; it is not asked while the person is already in that flow.
 const directText: Array<{ h: (ctx: Ctx) => Promise<boolean>; owner?: string }> = [];
 export function registerDirectText(h: (ctx: Ctx) => Promise<boolean>, owner?: string): void { directText.push({ h, owner }); }
+// Words that mean one thing only ("I need a job", "do you cover Padi?", "stop messaging me", "washing machine repair"):
+// answered by plain rules before the AI, at any step that is not waiting for a typed answer.
+const sureText: Array<{ h: (ctx: Ctx) => Promise<boolean>; order: number }> = [];
+export function registerSureText(h: (ctx: Ctx) => Promise<boolean>, order = 50): void { sureText.push({ h, order }); sureText.sort((a, b) => a.order - b.order); }
+/** What to say when they want something we do not offer (flows/service.ts). */
+let notOfferedReply: ((ctx: Ctx, thing: string) => Promise<void>) | undefined;
+export function setNotOffered(h: typeof notOfferedReply): void { notOfferedReply = h; }
 /** "How much does it cost?", "is it safe?": questions about the service itself, for the guide, not requests. */
-const INFO_QUESTION = /\b(how much|cost|costs|price|fee|fees|charge|charges|free|pay|paid|commission|safe|trust|why|how does|how do|how to|how long|what is|evlo|evvalavu|kaasu|panam)\b|எவ்வளவு|கட்டணம்|இலவசம்|பாதுகாப்பு/i;
+const INFO_QUESTION = /\b(how much|cost|costs|price|fee|fees|charge|charges|(?<!\b(?:whenever|when|once|if|you|u|he|she|they|anyone|someone|worker|person|become|becomes|gets?) )free|pay|paid|commission|safe|trust|why|how does|how do|how to|how long|what is|evlo|evvalavu|kaasu|panam)\b|எவ்வளவு|கட்டணம்|இலவசம்|பாதுகாப்பு/i;
+/** The last resort for words nobody could use: a question that helps, never "I did not understand" (clarify.ts). */
+let clarifier: ((ctx: Ctx) => Promise<void>) | undefined;
+export function setClarifier(h: typeof clarifier): void { clarifier = h; }
 /** Returns true if it stopped the message (person has not consented yet; it sent the notice). */
 export function setConsentGate(g: typeof consentGate): void { consentGate = g; }
 
@@ -125,7 +168,11 @@ async function saveState(phone: string, s: ConvState): Promise<void> {
 export const MENU = ['service', 'shop', 'property', 'jobs', 'register'] as const;
 
 /** body: replaces the welcome line (an AI answer comes with the menu in one message, no repeated greeting). */
-function menuMessage(lang: Lang, prefix?: string, body?: string): Outbound {
+/** A worker, shop or broker: their menu also has "My profile". */
+async function hasProfile(phone: string): Promise<boolean> {
+  return (await (await getDb()).query("select 1 from members where phone = $1 and role in ('worker', 'shop', 'broker') and status in ('verified', 'suspended') limit 1", [phone])).rows.length > 0;
+}
+function menuMessage(lang: Lang, prefix?: string, body?: string, member = false): Outbound {
   const row = (id: string, title: TextKey, desc: TextKey) => ({ id, title: t(lang, title), description: t(lang, desc) });
   return {
     kind: 'list',
@@ -137,6 +184,7 @@ function menuMessage(lang: Lang, prefix?: string, body?: string): Outbound {
         row('menu:shop', 'menu_shop', 'menu_shop_desc'),
         row('menu:property', 'menu_property', 'menu_property_desc'),
         row('menu:jobs', 'menu_jobs', 'menu_jobs_desc'),
+        ...(member ? [row('menu:profile', 'menu_profile', 'menu_profile_desc')] : []),
         row('menu:register', 'menu_register', 'menu_register_desc'),
         row(lang === 'en' ? 'lang:ta' : 'lang:en', 'menu_lang', 'menu_lang_desc'),
       ],
@@ -161,7 +209,13 @@ function buildCtx(contact: Contact, inbound: Inbound, state: ConvState): Ctx {
   const ctx: Ctx = {
     phone: contact.phone, contact, lang, inbound, state, text,
     t: (key, vars) => t(ctx.lang, key, vars),
-    reply: async (msg) => { await send(contact.phone, withMenuButton(ctx.lang, typeof msg === 'string' ? { kind: 'text', text: msg } : msg)); },
+    reply: async (msg) => {
+      const m = withMenuButton(ctx.lang, typeof msg === 'string' ? { kind: 'text', text: msg } : msg);
+      // the same question twice in a row reads like a machine: the second time it says why it asks again
+      const asks = inbound.kind === 'text' && (m.kind === 'buttons' || m.kind === 'list' || m.kind === 'location_request');
+      if (asks && (await lastBotText(contact.phone)) === m.text) return void (await send(contact.phone, { ...m, text: `${t(ctx.lang, 'still_need')} ${m.text}` }));
+      await send(contact.phone, m);
+    },
     setState: async (flow, step, data) => {
       ctx.state = { flow, step, data: data ?? ctx.state.data };
       await saveState(contact.phone, ctx.state);
@@ -177,9 +231,15 @@ function buildCtx(contact: Contact, inbound: Inbound, state: ConvState): Ctx {
       await saveState(contact.phone, ctx.state);
       await flow.start(ctx);
     },
-    showMenu: async (prefix) => { await ctx.clearState(); await ctx.reply(menuMessage(ctx.lang, prefix)); },
+    showMenu: async (prefix) => { await ctx.clearState(); await ctx.reply(menuMessage(ctx.lang, prefix, undefined, await hasProfile(ctx.phone))); },
   };
   return ctx;
+}
+
+/** Does something for a person outside a message of theirs (their second need, once the first is settled). */
+export async function withCtx(phone: string, run: (ctx: Ctx) => Promise<void>): Promise<void> {
+  const contact = await getContact(phone);
+  if (contact?.consented_at) await run(buildCtx(contact, { phone, channel: 'sim', kind: 'text', text: '' }, await loadState(phone)));
 }
 
 // Phase 1 global commands
@@ -199,10 +259,13 @@ async function lastBotText(phone: string): Promise<string> {
   return `${o.text ?? o.fallbackText ?? o.caption ?? ''}${opts.length ? `\nOptions: ${opts.join(' | ')}` : ''}`.slice(0, 600);
 }
 
+/** Their further kinds of work, for the AI: ", also Electrician", ", asked to add Painter". */
+const MORE_WORK = `coalesce((select string_agg(case x.status when 'verified' then ', also ' else ', waiting for our team to approve ' end || k.name_en, '' order by x.id)
+  from member_trades x join categories k on k.id = x.category_id where x.member_id = m.id and x.status in ('pending', 'verified')), '')`;
 /** A few lines on where this person stands (member role, latest request, the last messages), for the guide. */
 async function situationOf(phone: string): Promise<string> {
   const db = await getDb();
-  const roles = (await db.query<{ r: string }>(`select m.role || ' (' || m.status || coalesce(', ' || c.name_en, '') || ')' as r
+  const roles = (await db.query<{ r: string }>(`select m.role || ' (' || m.status || coalesce(', ' || c.name_en, '') || ${MORE_WORK} || ')' as r
     from members m left join categories c on c.id = m.category_id where m.phone = $1 order by m.id`, [phone])).rows.map((x) => x.r);
   const req = (await db.query<{ r: string }>(`select coalesce(c.name_en, r.module) || ' request, ' || r.status || ', ' || to_char(r.created_at, 'DD Mon') as r
     from requests r left join categories c on c.id = r.category_id where r.seeker_phone = $1 order by r.id desc limit 1`, [phone])).rows[0]?.r;
@@ -216,7 +279,7 @@ async function situationOf(phone: string): Promise<string> {
  *  text, and coarse times, so the same words in the same situation reuse a saved decision. */
 async function stateOf(phone: string): Promise<string> {
   const db = await getDb();
-  const roles = (await db.query<{ r: string }>(`select m.role || ' (' || m.status || coalesce(', ' || c.name_en, '') ||
+  const roles = (await db.query<{ r: string }>(`select m.role || ' (' || m.status || coalesce(', ' || c.name_en, '') || ${MORE_WORK} ||
       ', active strikes ' || (select count(*) from strikes s where s.member_id = m.id and s.status = 'active' and s.expires_at > $2) ||
       ', reports against them in 90 days ' || (select count(*) from reports x where x.member_id = m.id and x.status <> 'dismissed' and x.created_at > $2::timestamptz - interval '90 days') || ')' as r
     from members m left join categories c on c.id = m.category_id where m.phone = $1 and m.status <> 'draft' order by m.id`, [phone, clock.now()])).rows.map((x) => x.r);
@@ -228,51 +291,140 @@ async function stateOf(phone: string): Promise<string> {
   const lines = [roles.length ? `A MEMBER: ${roles.join('; ')}` : 'A customer (not a member)'];
   if (q) lines.push(`Latest request: ${q.module === 'shop' ? 'shop item' : 'worker'}, ${q.cat}, ${when(q.days)}, ${q.status}${q.matched ? ', matched with someone' : ''}` +
     `${q.outcome ? `, outcome ${q.outcome}` : ''}${q.stock_feedback ? `, shop feedback ${q.stock_feedback}` : ''}`);
+  // their other requests this week, so a cancelled one is never spoken of as still booked
+  const others = (await db.query<{ cat: string; status: string; n: number }>(`select coalesce(c.name_en, r.module) as cat, r.status, count(*)::int as n from requests r left join categories c on c.id = r.category_id
+    where r.seeker_phone = $1 and r.created_at > $2::timestamptz - interval '7 days' and r.id < (select max(id) from requests where seeker_phone = $1)
+    group by 1, 2 order by max(r.id) desc limit 4`, [phone, clock.now()])).rows;
+  if (others.length) lines.push(`Earlier requests this week: ${others.map((o) => `${o.cat} ${o.status === 'assigned' ? 'booked' : o.status}`).join('; ')}`);
   const mem = await memoryOf(phone);
   if (mem.length) lines.push('What happened to them lately (newest first):', ...mem.map((m) => `- ${m}`));
   if (s) lines.push(`Last house search: ${s.purpose === 'sale' ? 'buy' : 'rent'}${s.bhk ? ` ${s.bhk} BHK` : ''} ${s.ptype ?? 'any type'} near ${s.area}${s.budget ? `, up to ${s.budget}` : ''}`);
   return lines.join('\n');
 }
 
-/** Every free message: one AI decision (saved for reuse), acted on. False: AI off, over a limit or failed. */
-async function decideFree(ctx: Ctx): Promise<boolean> {
+const RENT_OR_BUY = /\b(rent\w*|lease|tenant|to ?let|buy\w*|purchas\w*|sell\w*|sale|va+dag\w*|vaang\w*|vikk?a\w*|virk\w*)\b|வாடகை|லீஸ்|வாங்க|விற்/i;
+/** The AI reads the message with the chat so far, and answers or gets it done. False: AI off, over a limit or
+ *  failed, and the plain rules take over.
+ *  held: the fixed message a data-entry step was about to send because it could not use their words; a reply
+ *  keeps its buttons. */
+async function decideFree(ctx: Ctx, held?: Outbound): Promise<boolean> {
   if (!aiOn() || !(await getLimits()).enabled) return false; // no AI: the word rules handle it
-  const pending = ctx.state.flow === 'confirm' ? await lastBotText(ctx.phone) : undefined;
-  const d = await aiDecide({ text: ctx.text, lang: ctx.lang, who: ctx.contact.ref, flow: ctx.state.flow === 'confirm' ? null : ctx.state.flow,
-    step: ctx.state.flow === 'confirm' ? null : ctx.state.step, pending, situation: await stateOf(ctx.phone),
-    actions: (await actionHub?.menu(ctx)) ?? [], lastBot: await lastBotText(ctx.phone) });
+  const confirming = ctx.state.flow === 'confirm';
+  const asked = confirming ? undefined : await openQuestion(ctx.phone); // a question with Yes / No buttons waits too
+  const flow = ctx.state.flow && !confirming ? flows.get(ctx.state.flow) : undefined;
+  const at = flow?.chat ? await flow.chat.soFar(ctx) : {};
+  const redact = await redactor(ctx.phone);
+  const history = await chatHistory(ctx.phone, redact);
+  const last = redact(await lastBotText(ctx.phone));
+  const d = await aiDecide({ text: ctx.text, lang: ctx.lang, who: ctx.contact.ref, flow: confirming ? null : ctx.state.flow,
+    step: confirming ? null : ctx.state.step, pending: confirming || asked?.yes ? last : undefined,
+    soFar: at.text, category: at.category, waiting: held ? `an answer to "${(held as any).text ?? ''}" (their words did not fit it)` : at.waiting,
+    situation: await stateOf(ctx.phone), history, lastBot: last,
+    // the forms are not offered here: the AI starts a need itself, with what was said
+    actions: ((await actionHub?.menu(ctx)) ?? []).filter((a) => !['find_worker', 'find_item', 'property'].includes(a.name)).map((a) => ({ name: a.name, about: redact(a.about) })) });
   if (!d) return false;
+  if ((d.kind === 'yes' || d.kind === 'no') && asked) { const o = d.kind === 'yes' ? asked.yes : asked.no; return !!o && (await tapped(ctx, o.id)); }
   if (d.kind === 'yes' || d.kind === 'no') return !!actionHub && (await actionHub.answer(ctx, d.kind === 'yes'));
-  if (ctx.state.flow === 'confirm') await ctx.clearState(); // anything else: the waiting question is dropped
+  if (confirming) await ctx.clearState(); // anything else: the waiting question is dropped
   if (d.kind === 'action') return !!actionHub && (await actionHub.offer(ctx, d.action, d.value));
+  if (d.kind === 'not_offered') { if (!notOfferedReply) return false; await notOfferedReply(ctx, d.thing); return true; }
   if (d.kind === 'need') {
-    if (d.need === 'property') return !!needStarters.property && (await needStarters.property(ctx, { want: d.want, ptype: d.ptype, bhk: d.bhk, budget: d.budget, place: d.place }));
-    if (!needStarters.work) return false;
-    await needStarters.work(ctx, d.u);
-    return true;
+    const theirs = `${ctx.text}\n${history.split('\n').filter((l) => l.startsWith('They: ')).map((l) => l.slice(6)).join('\n')}`;
+    // an area they never said is dropped: it is asked, not guessed
+    const place = d.need === 'property' ? d.place : d.u.place;
+    if (place && !theirs.split('\n').some((l) => findPlace(l))) { if (d.need === 'property') d.place = undefined; else d.u.place = undefined; }
+    // its own line goes in front of whatever our code asks next, as one message
+    const reply = ctx.reply;
+    let say = d.say;
+    ctx.said = !!say; // a step may then ask in fewer words: the AI's line already says what it is about
+    ctx.reply = async (m) => {
+      const o: Outbound = typeof m === 'string' ? { kind: 'text', text: m } : m;
+      const full = say && 'text' in o ? `${say}\n\n${o.text}` : '';
+      say = undefined;
+      await reply(full && [...full].length <= 1024 ? ({ ...o, text: full } as Outbound) : o);
+    };
+    try {
+      if (d.need === 'property') {
+        const old = ctx.state.flow === 'property' ? ctx.state.data : {};
+        // rent or buy is never guessed: their own words must say it
+        const sure = RENT_OR_BUY.test(theirs);
+        const want = (sure ? d.want : undefined) ?? (old.mode === 'search' && old.purpose ? (old.purpose === 'sale' ? 'buy' : 'rent') : undefined);
+        if (!want) { // "a small house for my parents": rent or buy is asked, and the rest is kept
+          await ctx.setState('clarify', 'house', { text: [ctx.text, d.bhk ? `${d.bhk} bhk` : '', d.ptype ?? 'house', d.budget ? `under ${d.budget}` : '', d.place?.name ?? ''].join(' ') });
+          await ctx.reply({ kind: 'buttons', text: ctx.t('clr_house'), buttons: [
+            { id: 'clr:rent', title: ctx.t('clr_rent') }, { id: 'clr:buy', title: ctx.t('clr_buy') }, { id: 'clr:list', title: ctx.t('clr_list') }] });
+          return true;
+        }
+        return !!needStarters.property && (await needStarters.property(ctx, { want, ptype: d.ptype, bhk: d.bhk, budget: d.budget, place: d.place, change: !d.want || !sure || want === (old.purpose === 'sale' ? 'buy' : 'rent') }));
+      }
+      if (!needStarters.work) return false;
+      await needStarters.work(ctx, d.u);
+      return true;
+    } finally { ctx.reply = reply; }
   }
-  if (ctx.state.flow) await ctx.reply(d.reply);
-  else await ctx.reply(menuMessage(ctx.lang, undefined, d.reply));
+  const under = held && (held.kind === 'buttons' || held.kind === 'list' || held.kind === 'location_request') ? held : flow?.chat?.under?.(ctx);
+  await ctx.reply(under ? ({ ...under, text: d.reply } as Outbound) : d.reply);
   return true;
 }
 
-export async function route(inbound: Inbound): Promise<void> {
+/** Runs a button as if it was tapped. */
+async function tapped(ctx: Ctx, id: string): Promise<boolean> {
+  const c = choices.find((x) => id.startsWith(x.prefix));
+  if (!c) return false;
+  await c.run(ctx, id);
+  return true;
+}
+
+/** A typed answer at a data-entry step: the step uses it as always. If it could not (it would only ask again), the
+ *  AI reads the words first, and the fixed message goes out only when the AI is off, over a limit or fails. */
+async function answerStep(ctx: Ctx, flow: Flow): Promise<void> {
+  const { flow: name, step } = ctx.state;
+  const reply = ctx.reply;
+  const held: Outbound[] = [];
+  ctx.reply = async (m) => { held.push(typeof m === 'string' ? { kind: 'text', text: m } : m); };
+  try { await flow.handle(ctx); } finally { ctx.reply = reply; }
+  const stuck = held.length === 1 && ctx.state.flow === name && ctx.state.step === step;
+  if (stuck && (await decideFree(ctx, held[0]))) return;
+  for (const m of held) await ctx.reply(m);
+}
+
+/** Mostly Tamil letters, and more than a word or two typed by habit. */
+function mostlyTamil(text: string): boolean {
+  const ta = (text.match(/[\u0B80-\u0BFF]/g) ?? []).length, en = (text.match(/[a-z]/gi) ?? []).length;
+  return ta >= 6 && ta > en;
+}
+
+export const route = (inbound: Inbound): Promise<void> => inTurn(inbound, () => handleTurn(inbound));
+
+async function handleTurn(inbound: Inbound): Promise<void> {
   const contact = await getContact(inbound.phone);
   if (!contact) throw new Error(`No contact for ${inbound.phone}`);
   const ctx = buildCtx(contact, inbound, await loadState(inbound.phone));
+  const wasPrivate = PRIVATE_FLOWS.has(ctx.state.flow ?? '');
+  if (wasPrivate) keepPrivate();
+  // someone who writes in Tamil letters is answered in Tamil from now on (LANGUAGE or "english" changes it back)
+  if (inbound.kind === 'text' && ctx.lang === 'en' && contact.consented_at && !wasPrivate && mostlyTamil(ctx.text)) { ctx.lang = 'ta'; await setLang(ctx.phone, 'ta'); }
   try {
     if (inbound.channel === 'whatsapp') {
       const f = floodCheck(inbound.phone);
       if (f === 'drop') return;
       if (f === 'warn') return await ctx.reply(ctx.t('flood_slow'));
     }
-    const cmd = inbound.kind === 'text' ? commands.find((c) => c.match(ctx.text)) : undefined;
+    // "hi" to a person in our team is a greeting, not a call for the menu
+    const greeting = inbound.kind === 'text' && !!flows.get(ctx.state.flow ?? '')?.raw && /^\W*(hi|hello|hey|vanakkam|வணக்கம்|help|உதவி)\W*$/i.test(ctx.text);
+    const cmd = inbound.kind === 'text' && !greeting ? commands.find((c) => c.match(ctx.text)) : undefined;
     const choice = inbound.kind === 'choice' ? choices.find((c) => inbound.id.startsWith(c.prefix)) : undefined;
     // Privacy first: before consent only beforeConsent handlers run; everything else gets the notice.
     if (cmd?.beforeConsent) return await cmd.run(ctx);
     if (choice?.beforeConsent) return await choice.run(ctx, (inbound as { id: string }).id);
     if (consentGate && (await consentGate(ctx))) return;
     if (cmd) return await cmd.run(ctx);
+    // "yes", "no", the words on a button, "the second one": the same as tapping it
+    const raw = inbound.kind === 'text' ? flows.get(ctx.state.flow ?? '') : undefined;
+    const tap = inbound.kind === 'text' ? await typedTap(ctx) : null;
+    // writing to the team: only an answer to a job alert is taken as a tap ("available"), the rest goes to the team
+    if (raw?.raw && !(tap && /^(job|eta):/.test(tap.id))) return await raw.handle(ctx);
+    if (tap) return await route({ phone: inbound.phone, channel: 'sim', kind: 'choice', id: tap.id, title: tap.title });
     if (choice) return await choice.run(ctx, (inbound as { id: string }).id);
     if (inbound.kind === 'choice') {
       if (inbound.id === 'nav:menu') return await ctx.showMenu();
@@ -283,6 +435,9 @@ export async function route(inbound: Inbound): Promise<void> {
         return await ctx.showMenu();
       }
     }
+    // a button of an earlier question, tapped after all (they scrolled up and chose Electrician instead)
+    const again = inbound.kind === 'choice' && !PRIVATE_FLOWS.has(ctx.state.flow ?? '') ? oldTaps.find((x) => inbound.id.startsWith(x.prefix)) : undefined;
+    if (again && (await again.run(ctx, (inbound as { id: string }).id))) return;
     // Clear from its words: straight to the right step, no AI. Not in a flow, or in one at a step that is
     // not waiting for typed words (e.g. looking at property results and typing "need 3 m PVC pipe").
     // Actions also take statements that mention money ("he charged me double the price"); only a real question
@@ -291,8 +446,14 @@ export async function route(inbound: Inbound): Promise<void> {
     // saved decisions are reused at no cost. The word rules below are only the backup for when the AI is off,
     // over a limit or fails.
     const nowFlow = ctx.state.flow, nowDef = nowFlow ? flows.get(nowFlow) : undefined;
+    if (nowFlow === 'confirm' && inbound.kind === 'text' && actionHub && (YES.test(ctx.text) || NO.test(ctx.text)) && (await actionHub.answer(ctx, YES.test(ctx.text)))) return;
     const freeStep = !nowFlow || (nowDef?.typedSteps !== undefined && !nowDef.typedSteps.includes(ctx.state.step ?? ''));
-    if (inbound.kind === 'text' && freeStep && (await decideFree(ctx))) return;
+    // In a chat flow (finding a worker, an item, a place) the same goes for every step, unless the words plainly
+    // answer it: that is used as it is, with no AI call.
+    const plain = inbound.kind === 'text' && nowDef?.chat ? nowDef.chat.plain(ctx) : null;
+    if (inbound.kind === 'text' && (freeStep || plain === false) && !PRIVATE_FLOWS.has(nowFlow ?? '')) for (const s of sureText) if (await s.h(ctx)) return;
+    if (inbound.kind === 'text' && (freeStep || plain === false) && (await decideFree(ctx))) return;
+    if (plain === true) return await nowDef!.handle(ctx);
     const info = inbound.kind === 'text' && INFO_QUESTION.test(ctx.text);
     if (inbound.kind === 'text' && !(info && looksLikeQuestion(ctx.text))) {
       const now = ctx.state.flow, inFlow = now ? flows.get(now) : undefined;
@@ -316,7 +477,10 @@ export async function route(inbound: Inbound): Promise<void> {
     // A voice note: not understood yet (no speech-to-text, no AI cost). The step stays as it was.
     if (inbound.kind === 'unsupported' && /^(audio|voice)/.test(inbound.type)) return await ctx.reply(ctx.t('voice_please_type'));
     const active = ctx.state.flow ? flows.get(ctx.state.flow) : undefined;
-    if (active) return await active.handle(ctx);
+    if (active) {
+      const typed = inbound.kind === 'text' && active.aiOnRetry && active.typedSteps?.includes(ctx.state.step ?? '') && aiOn() && plain === null;
+      return await (typed ? answerStep(ctx, active) : active.handle(ctx));
+    }
     if (inbound.kind === 'image' && imageHandler && (await imageHandler(ctx))) return;
     if (inbound.kind === 'text' && freeTextHandler && (await freeTextHandler(ctx))) return;
     // A first message of any kind gets the welcome menu; later unknown input gets "did not understand".
@@ -330,10 +494,14 @@ export async function route(inbound: Inbound): Promise<void> {
       if (out && 'action' in out && actionHub && (await actionHub.offer(ctx, out.action, out.value))) return;
       if (out && 'reply' in out) { await ctx.clearState(); return await ctx.reply(menuMessage(ctx.lang, undefined, out.reply)); }
     }
-    await ctx.showMenu(seen.rows.length ? ctx.t('not_understood') : undefined);
+    if (seen.rows.length && inbound.kind === 'text' && clarifier) return await clarifier(ctx);
+    await ctx.showMenu();
   } catch (e: any) {
     console.error(`Router error for ${contact.ref}:`, e);
     void raiseTeamAlert('error', `error:${istHour()}`, 'The chat hit an error', String(e?.message ?? e).slice(0, 200));
     await ctx.reply(ctx.t('error')).catch(() => {});
+  } finally {
+    // what was typed while joining as a member (name, ID, papers) is never part of a later chat with the AI
+    if (wasPrivate || PRIVATE_FLOWS.has(ctx.state.flow ?? '')) await hideChatSoFar(ctx.phone).catch(() => {});
   }
 }

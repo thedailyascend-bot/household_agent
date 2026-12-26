@@ -20,7 +20,7 @@ export async function praise(requestId: number, kind: 'confirmed' | 'rated', sta
   const item = r.description ? oneLine(r.description, 80) : lang === 'ta' ? r.name_ta : r.name_en;
   const text = kind === 'rated' ? t(lang, 'praise_stars', { stars, item })
     : t(lang, r.module === 'shop' ? 'praise_had_it' : 'praise_done', { item, category: (lang === 'ta' ? r.name_ta : r.name_en) ?? '' });
-  await send(r.phone, templateMessage('member_praise', lang, [text]));
+  await send(r.phone, templateMessage('member_praise', lang, [text]), { unasked: true });
   await remember(r.phone, kind === 'rated' ? `A customer gave them ${stars} stars.`
     : r.module === 'shop' ? 'A customer confirmed they had the items.' : 'A customer confirmed their job went well.');
 }

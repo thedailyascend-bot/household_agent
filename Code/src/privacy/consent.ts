@@ -10,8 +10,15 @@ import { registerChoice, registerCommand, route, setConsentGate, norm, type Ctx 
 import { setLang } from '../messaging/contacts.js';
 import { deleteContactData } from './delete.js';
 import { CONSENT_VERSION } from './policy.js';
-import type { Lang } from '../i18n.js';
+import { t, type Lang } from '../i18n.js';
+import { areaNames } from '../conversation/areas.js';
+import { outsideArea } from '../services/outside.js';
+import { findPlace } from '../services/places.js';
+import { keywordUnderstander, notOffered } from '../services/understand.js';
 import { LIMITS } from '../messaging/validate.js';
+import { aiFirst } from '../services/ai.js';
+import { siteBase } from '../website/siteBase.js';
+import { firstLook } from '../conversation/firstLook.js';
 
 const grievanceLine = (lang: 'en' | 'ta') => {
   const { name, email } = config.grievance;
@@ -22,9 +29,12 @@ const grievanceLine = (lang: 'en' | 'ta') => {
 /**
  * The short notice, in one language: what we keep and why, who sees it, the rights, and a link to the full
  * policy and terms in that language. The full text is on the website, never pasted into the chat.
+ * local: the simulator. With no public site set, the link is this computer's own policy page (never sent to a
+ * real phone, where it would not open).
  */
-export function consentNotice(lang: Lang): string {
-  const policy = lang === 'ta' ? config.privacyUrlTa || config.privacyUrl : config.privacyUrl;
+export function consentNotice(lang: Lang, local = false): string {
+  const own = local && siteBase() ? `${siteBase()}/privacy${lang === 'ta' ? '/ta' : ''}` : '';
+  const policy = (lang === 'ta' ? config.privacyUrlTa || config.privacyUrl : config.privacyUrl) || own;
   const lines = lang === 'en' ? [
     `*${config.agentName}: before we start*`,
     'To connect you with ID-verified workers, shops and house owners near you, we keep your phone number, your messages and any location you share. ' +
@@ -32,7 +42,7 @@ export function consentNotice(lang: Lang): string {
     'Your details go only to the person you are matched with. We never sell your data.',
     `Send DELETE MY DATA anytime to erase your data. Questions or complaints: ${grievanceLine('en')}. You can also complain to the Data Protection Board of India.`,
     policy ? `Privacy policy and terms: ${policy}` : '',
-    `Tap I agree if you are 18 or older and accept ${policy ? 'them' : 'this'}.`,
+    `If you are 18 or older and accept ${policy ? 'them' : 'this'}, tap I agree.`,
   ] : [
     `*${config.agentName}: தொடங்கும் முன்*`,
     'அருகிலுள்ள அடையாளம் சரிபார்க்கப்பட்ட வேலையாட்கள், கடைகள், வீட்டு உரிமையாளர்களுடன் உங்களை இணைக்க, உங்கள் தொலைபேசி எண், செய்திகள், நீங்கள் பகிரும் இருப்பிடம் ஆகியவற்றை நாங்கள் சேமிக்கிறோம். ' +
@@ -47,10 +57,44 @@ export function consentNotice(lang: Lang): string {
 
 const AGREE: Record<Lang, [string, string]> = { en: ['I agree', "I don't agree"], ta: ['ஒப்புக்கொள்கிறேன்', 'வேண்டாம்'] };
 
+/** Agree / Don't agree, and the other language when we could not be sure which they read best. */
+const agreeButtons = (lang: Lang, other = false) => [
+  { id: `consent:yes:${lang}`, title: AGREE[lang][0] }, { id: `consent:no:${lang}`, title: AGREE[lang][1] },
+  ...(other ? [{ id: `consent:lang:${lang === 'en' ? 'ta' : 'en'}`, title: lang === 'en' ? 'தமிழ்' : 'English' }] : [])];
+
+/** "I agree", "ok", "yes", "சரி" as the whole message, right after the notice: the same as tapping. Anything
+ *  more ("I agree only if ...") is not a clear yes. */
+const YES_WORDS = /^(yes[, ]*|ok(ay)?[, ]*|sari[, ]*|sure[, ]*)*(i ?(do |fully )?agree|agreed?|i ?accept|accept(ed)?|yes|ok(ay)?|sure|sari|seri|aama+|சரி|ஆம்|ஆமா|ஆமாம்|ஒப்புக்கொள்கிறேன்|ஏற்கிறேன்)( (sir|madam|anna|bro))?[\s.!]*$/iu;
+const NO_WORDS = /^(no[, ]*)?(i ?(do ?n[o']?t|don'?t|dont|did not|disagree|will not|won'?t)( (want|like|wish) to)?( agree| accept)?|not agree|disagree|no|nope|no thanks|vendam|vendaam|வேண்டாம்|ஒப்புக்கொள்ளவில்லை|இல்லை)[\s.!]*$/iu;
+
+/** "ok ok i agree. plumber today?": agreeing said outright inside a longer message. Not "if I agree", "why agree?", "I don't agree". */
+function agreesInside(text: string): boolean {
+  const m = /^(.*?)(?:\b(?:i|we) (?:do |fully )?agree\b|ஒப்புக்கொள்கிறேன்)(.*)$/isu.exec(text);
+  if (!m) return false;
+  const doubt = /\b(not|no|don'?t|dont|never|if|when|once|why|what|how|should|must|have to|need to|before|after|until|till|unless|cannot|can'?t)\b/i;
+  // the sentence it is in must be a statement: "do i agree to share my id photo?" and "so i agree to the selfie?" are questions
+  const before = m[1]!.split(/[.!?\n]/).at(-1)!, ends = /[.!?\n]/.exec(m[2]!)?.[0];
+  if (ends === '?' || /^\s*(do|does|did|will|would|is|are|so|can|shall)\b/i.test(before) || /\b(mean|means|think|suppose|asking|saying)\b/i.test(before)) return false;
+  return !doubt.test(before) && !/^\s*(\?|,?\s*(to what|what|if|only|when|once|but|or not|after|unless)\b)/i.test(m[2]!);
+}
+
+/** A question with a real need in it ("DOOR HINGE BROKEN IN AMBATTUR, CAN YOU DO IT OR NOT??"): the need is kept for after "I agree". */
+async function hasNeed(text: string): Promise<boolean> {
+  return /\b(need|want|broken|leak\w*|not working|not cooling|repair|urgent\w*|fix|venum|vendum|send)\b|வேண்டும்|வேணும்|ஓடவில்லை|உடைந்/i.test(text)
+    && !!findPlace(text) && !!(await keywordUnderstander.understand(text));
+}
+
+/** The full notice was just shown: only one line and the two buttons, never the whole notice again. */
+async function sendShort(ctx: Ctx, lang: Lang): Promise<void> {
+  const own = ctx.inbound.channel === 'sim' && siteBase() ? `${siteBase()}/privacy${lang === 'ta' ? '/ta' : ''}` : '';
+  const link = (lang === 'ta' ? config.privacyUrlTa || config.privacyUrl : config.privacyUrl) || own;
+  await ctx.reply({ kind: 'buttons', text: t(lang, link ? 'agree_short_link' : 'agree_short', { link }), buttons: agreeButtons(lang) });
+}
+
 /** The notice with Agree / Don't agree, in one message when it fits WhatsApp's button-message limit. */
-async function sendNotice(ctx: Ctx, lang: Lang): Promise<void> {
-  const text = consentNotice(lang);
-  const buttons = [{ id: `consent:yes:${lang}`, title: AGREE[lang][0] }, { id: `consent:no:${lang}`, title: AGREE[lang][1] }];
+async function sendNotice(ctx: Ctx, lang: Lang, other = false): Promise<void> {
+  const text = consentNotice(lang, ctx.inbound.channel === 'sim');
+  const buttons = agreeButtons(lang, other);
   if ([...text].length <= LIMITS.interactiveBody) return ctx.reply({ kind: 'buttons', text, buttons });
   await ctx.reply(text);
   await ctx.reply({ kind: 'buttons', text: lang === 'en' ? 'Do you agree?' : 'ஒப்புக்கொள்கிறீர்களா?', buttons });
@@ -60,7 +104,9 @@ async function sendNotice(ctx: Ctx, lang: Lang): Promise<void> {
 async function askLanguage(ctx: Ctx): Promise<void> {
   await ctx.reply({
     kind: 'buttons',
-    text: `*${config.agentName}*\nWelcome! Please choose your language.\nவணக்கம்! உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்.`,
+    text: `*${config.agentName}*\nWelcome! Please choose your language.\nவணக்கம்! உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்.\n\n` +
+      `Or type what you need and the area in one message, like: plumber in ${config.launchArea} today\n` +
+      `அல்லது தேவையையும் பகுதியையும் ஒரே செய்தியில் எழுதுங்கள்: அம்பத்தூரில் பிளம்பர் வேண்டும்`,
     buttons: [{ id: 'consent:lang:en', title: 'English' }, { id: 'consent:lang:ta', title: 'தமிழ்' }],
   });
 }
@@ -88,20 +134,35 @@ export const hasConsent = (ctx: Ctx) => ctx.contact.consent_version === CONSENT_
 
 /** Pre-consent language, kept in the conversation state while the notice waits for an answer. */
 const CONSENT_FLOW = 'consent';
-async function noticeIn(ctx: Ctx, lang: Lang): Promise<void> {
+async function noticeIn(ctx: Ctx, lang: Lang, other = false): Promise<void> {
   await setLang(ctx.phone, lang);
   ctx.lang = lang;
-  await ctx.setState(CONSENT_FLOW, 'notice', { lang });
-  await sendNotice(ctx, lang);
+  const at = clock.now().getTime(), shown = ctx.state.flow === CONSENT_FLOW && ctx.state.data.lang === lang ? Number(ctx.state.data.at) : 0;
+  if (shown && at - shown < 24 * 3600_000) return sendShort(ctx, lang);
+  await ctx.setState(CONSENT_FLOW, 'notice', { lang, at });
+  await sendNotice(ctx, lang, other);
 }
 
 setConsentGate(async (ctx) => {
   if (hasConsent(ctx)) return false;
   const text = ctx.inbound.kind === 'text' ? ctx.text : '';
   const named = text ? LANG_WORDS[norm(text)] : undefined;
-  // Keep what they sent (a question, an "Available" tap) to replay it after "I agree". A greeting or a language
-  // name is not kept, so it never replaces a question that is already waiting.
-  if (!named && !(text && isGreetingText(text))) {
+  if (text && ctx.state.flow === CONSENT_FLOW) { // the notice is on their screen: its answer in words
+    const to = YES_WORDS.test(text.trim()) || agreesInside(text) ? 'yes' : NO_WORDS.test(text.trim()) ? 'no' : undefined;
+    if (to) { await route({ phone: ctx.phone, channel: 'sim', kind: 'choice', id: `consent:${to}:${ctx.state.data.lang ?? 'en'}`, title: text.slice(0, 20) }); return true; }
+  }
+  // Real words are read by the AI before any fixed message goes out: it says it understood the need, or answers
+  // the question, and the language buttons or the notice follow. Only the text is sent to the AI (no number or
+  // name), nothing is started, and the reading is not saved. AI off, over a limit or failed: the notice alone.
+  const real = !!text && !named && !isGreetingText(text);
+  // something we do not have, or a place we do not cover: said now, so nobody agrees for nothing
+  const thing = real ? notOffered(text) : undefined, out = real && !thing && !findPlace(text) ? outsideArea(text) : undefined;
+  const say0 = thing || out ? detectLang(text) ?? 'en' : 'en';
+  const cannot = thing ? t(say0, 'svc_not_offered', { thing }) : out ? t(say0, 'area_out', { name: out, areas: areaNames() }) : undefined;
+  const read = real && !cannot ? await aiFirst(text, ctx.contact.ref) : null;
+  // Keep what they sent (a need, an "Available" tap) to replay it after "I agree". A greeting, a language name
+  // or a question just answered is not kept, so it never replaces a need that is already waiting.
+  if (!named && !(text && isGreetingText(text)) && (read?.kind !== 'answered' || (await hasNeed(text))) && !cannot) {
     const { phone, channel, externalId, profileName, ...content } = ctx.inbound;
     const db = await getDb();
     await db.query('update contacts set pending_inbound = $2 where phone = $1',
@@ -110,9 +171,16 @@ setConsentGate(async (ctx) => {
   // Language: typed by name; else already picked for this notice; else known from an earlier consent;
   // else read from a real first message. Otherwise ask.
   const picked = ctx.state.flow === CONSENT_FLOW ? (ctx.state.data.lang as Lang | undefined) : undefined;
-  const lang = named ?? picked ?? (ctx.contact.consent_version ? ctx.contact.lang : undefined)
+  let unsure = false;
+  let lang = named ?? picked ?? (ctx.contact.consent_version ? ctx.contact.lang : undefined)
     ?? (text && !isGreetingText(text) ? detectLang(text) : undefined);
-  if (lang) await noticeIn(ctx, lang);
+  // Tamil in English letters: straight to the notice, with Tamil one tap away
+  if (!lang && real) { lang = 'en'; unsure = true; }
+  // Everything said in one message ("plumber in Ambattur"): what there is near them, right away, with the AI's words.
+  const look = cannot ? cannot : real && lang && read?.kind !== 'answered' ? await firstLook(text, lang, ctx.phone) : undefined;
+  const say = [read?.reply, look].filter(Boolean).join('\n\n');
+  if (say) await ctx.reply(say);
+  if (lang) await noticeIn(ctx, lang, unsure);
   else await askLanguage(ctx);
   return true;
 });
@@ -126,6 +194,10 @@ registerChoice('consent:', async (ctx, id) => {
   if (id.startsWith('consent:lang:')) {
     const lang: Lang = id === 'consent:lang:ta' ? 'ta' : 'en';
     if (hasConsent(ctx)) { await setLang(ctx.phone, lang); ctx.lang = lang; await ctx.showMenu(); return; }
+    // They typed a complete need before picking the language: its result comes first, in that language.
+    const kept = (await (await getDb()).query<{ p: any }>('select pending_inbound as p from contacts where phone = $1', [ctx.phone])).rows[0]?.p?.inbound;
+    const look = kept?.kind === 'text' ? await firstLook(String(kept.text ?? ''), lang, ctx.phone) : undefined;
+    if (look) await ctx.reply(look);
     return noticeIn(ctx, lang);
   }
   // An old notice tapped again after agreeing must not delete anyone: deletion is DELETE MY DATA (with a confirmation).

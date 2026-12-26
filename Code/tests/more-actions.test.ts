@@ -279,3 +279,135 @@ test('weekly summary: counts and one tip, once a week; MY WEEK any time', async 
   await text(kumar.phone, 'my week');
   assert.match((await lastOut(kumar.phone)).text, /Your week, Kumar:\nJob alerts:/);
 });
+
+// ---------------------------------------------------------------- never "I did not understand"
+const flowOf = async (phone: string) => (await q<any>('select flow, step, data from conversation_state where phone = $1', [phone]))[0];
+const AVADI = { lat: 13.1149, lng: 80.101 };
+/** A customer matched with a carpenter in Avadi. */
+async function matched(name: string, workers: Array<{ phone: string; id: number }>) {
+  const c = await person(name);
+  await text(c, 'need a carpenter in Avadi today');
+  const a = (await alertsOf(Number((await reqs(c))[0].id))).find((x) => x.phone === workers[0]!.phone)!;
+  await tap(workers[0]!.phone, `job:avail:${a.id}`);
+  await tap(c, `job:pick:${a.id}`);
+  assert.equal((await reqs(c))[0].status, 'assigned');
+  return c;
+}
+
+test('"i don\'t want him" after a match: find someone else, the person is told and not asked again', async () => {
+  const w1 = await member('Karthik C', 'carpenter', 'worker', AVADI);
+  const c0 = await matched('Only One', [w1]);
+  await text(c0, "i don't want him"); // nobody else nearby: says so, does not offer a search that finds nobody
+  assert.match((await lastOut(c0)).text, /Karthik C is the only verified Carpenter we have near Avadi/);
+  assert.equal(ids(await lastOut(c0)).length, 2);
+  const w2 = await member('Second C', 'carpenter', 'worker', AVADI);
+  const c = await matched('Changes Mind', [w1, w2]);
+  for (const words of ["i don't want him", 'i dont need this guy', 'can you send someone else', 'another carpenter please', 'vera aal venum', 'avar vendam', 'எனக்கு வேறு ஆள் வேண்டும்']) {
+    await text(c, words);
+    const m = await lastOut(c);
+    assert.match(m.text, /arrange someone else for Carpenter near Avadi|Avadi அருகில் தச்சர் வேலைக்கு வேறு ஒருவரை/, words); // Tamil letters are answered in Tamil
+  }
+  const id = (await reqs(c))[0].id;
+  await tap(c, `act:yes:change_person_go:${id}`);
+  const r = await reqs(c);
+  assert.deepEqual(r.map((x) => [x.status, x.closed_reason]), [['cancelled', 'changed_person'], ['searching', null]]);
+  assert.deepEqual((await alertsOf(Number(r[1].id))).map((a) => a.phone), [w2.phone], 'the one turned down is not asked again');
+  assert.match((await lastOut(w1.phone)).text, /customer cancelled/);
+  assert.equal((await q('select 1 from reports where request_id = $1', [id])).length, 0, 'not a complaint');
+  await tap(c, `act:yes:change_person_go:${id}`); // an old button does nothing more
+  assert.equal((await reqs(c)).length, 2);
+});
+
+test('"cancel" after a match asks, then tells the person; "he is rude" with it is still a complaint', async () => {
+  const w = (await q<any>("select phone, id from members where full_name = 'Second C'"))[0];
+  const c = await matched('Cancels Late', [w]);
+  await text(c, 'cancel');
+  assert.match((await lastOut(c)).text, /Shall we cancel with Second C/);
+  await tap(c, ids(await lastOut(c))[0]!);
+  assert.match((await lastOut(c)).text, /Second C has been told/);
+  assert.equal((await reqs(c))[0].status, 'cancelled');
+  const c2 = await matched('Rude Story', [w]);
+  await text(c2, "i don't want him, he is rude");
+  assert.match((await lastOut(c2)).text, /record a complaint about Second C/);
+  await text(c2, 'yes');
+  assert.equal((await q('select 1 from reports where reporter_phone = $1', [c2])).length, 1);
+});
+
+test('someone free but not chosen yet: "not this one" looks for another', async () => {
+  const w = (await q<any>("select phone, id from members where full_name = 'Second C'"))[0];
+  const c = await person('Not Yet Chosen');
+  await text(c, 'need a carpenter in Avadi today');
+  const a = (await alertsOf(Number((await reqs(c))[0].id))).find((x) => x.phone === w.phone)!;
+  await tap(w.phone, `job:avail:${a.id}`);
+  await text(c, 'not this one');
+  assert.match((await lastOut(c)).text, /arrange someone else|only verified/);
+});
+
+test('words nobody can read: a helpful question for the situation, with their words and area kept', async () => {
+  const c = await person('Vague Person');
+  await text(c, 'i have some issue in kitchen at Korattur');
+  let m = await lastOut(c);
+  assert.match(m.text, /^Korattur, got it/);
+  await tap(c, 'clr:service');
+  m = await lastOut(c);
+  assert.match(m.text, /i have some issue in kitchen at Korattur/);
+  await tap(c, `svc:cat:${(await q<any>("select id from categories where slug = 'painter'"))[0].id}`);
+  const r = (await reqs(c))[0];
+  assert.deepEqual([r.location_name, r.description], ['Korattur', 'i have some issue in kitchen at Korattur'], 'nothing is asked twice');
+
+  const d = await person('Two Messages');
+  await text(d, 'Korattur');
+  await text(d, 'painter');
+  assert.equal((await reqs(d))[0].location_name, 'Korattur');
+
+  const o = await person('Open Request'); await member('Painter P', 'painter');
+  await text(o, 'need a painter in Korattur');
+  await text(o, 'hmm that day my cousin told me');
+  m = await lastOut(o);
+  assert.match(m.text, /still checking with nearby Painter[\s\S]*What would you like to do/);
+  assert.ok(ids(m)[0]!.startsWith('act:yes:cancel_request:'));
+
+  const w = (await q<any>("select phone, id from members where full_name = 'Second C'"))[0];
+  const f = await matched('Fresh Match', [w]);
+  await text(f, 'blue gate house second floor');
+  assert.match((await lastOut(f)).text, /rent or buy|Is this about Second C/);
+  await text(f, 'purple monkey');
+  assert.ok((await flowOf(f)).flow === 'clarify');
+});
+
+test('a house without rent or buy: one question, the rest is kept', async () => {
+  const c = await person('House Short');
+  await text(c, 'looking for 2bhk house in padi');
+  assert.match((await lastOut(c)).text, /rent or buy/);
+  await tap(c, 'clr:rent');
+  const s = await flowOf(c);
+  assert.equal(s.flow, 'property');
+  assert.deepEqual([s.data.purpose, s.data.bhk, s.data.area], ['rent', 2, 'Padi']);
+});
+
+test('everyday words are read; common questions are answered without the AI', async () => {
+  const { keywordUnderstander: k, notOffered } = await import('../src/services/understand.js');
+  const slug = async (w: string) => ((await k.understand(w)) as any)?.categorySlug;
+  for (const [w, s] of [['no water in house', 'plumber'], ['water is dripping from ceiling', 'plumber'], ['குழாயில் தண்ணீர் வரவில்லை', 'plumber'], ['தண்ணி வரல', 'plumber'],
+    ['plug point burnt', 'electrician'], ['lock broken', 'carpenter'], ['need books for school', 'stationery'], ['i want a pumber', 'plumber']] as const) assert.equal(await slug(w), s, w);
+  assert.equal(notOffered('need a mason'), 'masons and building work');
+  assert.equal(notOffered('i want driver job'), undefined);
+  const c = await person('Asks Things');
+  for (const [w, re] of [['how much does it cost?', /free for customers/], ['is it safe?', /ID-verified/], ['how does this work', /Tell me what you need and your area/]] as const) {
+    await text(c, w);
+    assert.match((await lastOut(c)).text, re, w);
+  }
+});
+
+test('no message says "did not understand" any more, in either language', async () => {
+  const { readFileSync } = await import('node:fs');
+  assert.doesNotMatch(readFileSync(new URL('../src/i18n.ts', import.meta.url), 'utf8'), /(did|do) not understand|புரியவில்லை/i);
+});
+
+test('words about doing something in a house are not a house search', async () => {
+  for (const words of ['ideas to decorate my house for a birthday', 'வீட்டை அலங்கரிக்க யோசனை சொல்லுங்க']) {
+    const c = await person(`House Words ${words.length}`);
+    await text(c, words);
+    assert.notEqual((await flowOf(c))?.step, 'house', words);
+  }
+});

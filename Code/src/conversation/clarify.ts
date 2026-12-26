@@ -1,0 +1,94 @@
+// The last resort when neither the rules nor the AI could use the words. Never "I did not understand": it looks
+// at what is going on for this person and at the words themselves, and asks the one question that helps:
+//   a common question (cost, safety, how it works) -> its answer
+//   an open request or a fresh match -> what to do about it, as buttons
+//   a house with no "rent" or "buy" -> rent or buy?
+//   anything else -> what kind of help, keeping the words and the area they typed
+import { clock } from '../clock.js';
+import { lastRequest, openRequest, reqVars } from './actions.js';
+import { registerFlow, setClarifier, startTyped, type Ctx } from './router.js';
+import { startFromText as startProperty } from '../flows/property.js';
+import type { TextKey } from '../i18n.js';
+import { openMatches, whichMatch } from '../safety/matches.js';
+import { findPlace } from '../services/places.js';
+import { oneLine } from '../services/understand.js';
+
+const FAQ: Array<[TextKey, RegExp]> = [
+  ['faq_cost', /\b(how much|costs?|charges?|fees?|price|(?<!\b(?:whenever|when|once|if|you|u|he|she|they|anyone|someone|worker|person|become|becomes|gets?) )free|commission|evlo|evvalavu)\b|எவ்வளவு|கட்டணம்|இலவச/i],
+  ['faq_safe', /\b(safe|trust|genuine|verified|real people)\b|பாதுகாப்பு|நம்ப/i],
+  ['faq_how', /\b(how (does|do|it|this|to)|what (can|do) you|who are you|what is this|what are you|epdi|eppadi|epadi)\b|எப்படி|யார் நீ|நீங்கள் யார்/i],
+];
+const HOUSE = /\b(house|home|flat|apartment|villa|room|rooms|plot|land|[1-9] ?bhk|veedu|vidu|manai)\b|வீடு|வீட்|மனை|அறை/i;
+/** They want the place itself ("looking for a house"), not something done in or for their house ("decorate my house"). */
+const WANTS_PLACE = /\b(need|want|looking|search\w*|find|shift\w*|move|moving|venum|venam|vendum|[1-9] ?bhk)\b|வேண்டும்|வேணும்|தேடு|தேவை/i;
+const FOR_THE_HOUSE = /\b(decorat\w*|decarat\w*|clean\w*|paint\w*|repair\w*|broken|fix\w*|gift|birthday|function|suggest\w*|idea\w*)\b|அலங்க|சுத்த|யோசனை|பிறந்தநாள/i;
+const FRESH_MS = 3 * 86400_000;
+
+async function clarify(ctx: Ctx): Promise<void> {
+  const text = ctx.text;
+  const faq = FAQ.find(([, re]) => re.test(text))?.[0];
+  if (faq) {
+    await ctx.clearState();
+    return ctx.reply({ kind: 'buttons', text: ctx.t(faq), buttons: [{ id: 'nav:menu', title: ctx.t('btn_menu') }] });
+  }
+  if (HOUSE.test(text) && WANTS_PLACE.test(text) && !FOR_THE_HOUSE.test(text)) {
+    await ctx.setState('clarify', 'house', { text });
+    return ctx.reply({ kind: 'buttons', text: ctx.t('clr_house'), buttons: [
+      { id: 'clr:rent', title: ctx.t('clr_rent') }, { id: 'clr:buy', title: ctx.t('clr_buy') }, { id: 'clr:list', title: ctx.t('clr_list') }] });
+  }
+  // the second time in a row: the kind of help, not the same question about the request
+  const again = ctx.state.flow === 'clarify';
+  const open = again ? undefined : await openRequest(ctx.phone);
+  if (open) {
+    await ctx.setState('clarify', 'need', { text });
+    const key = `act_st_${(await lastRequest(ctx.phone))?.status ?? open.status}` as TextKey;
+    return ctx.reply({ kind: 'buttons', text: `${ctx.t(key, reqVars(ctx, open))}\n\n${ctx.t('clr_open')}`, buttons: [
+      ...(open.status === 'offered' ? [{ id: 'act:yes:change_person:' + open.id, title: ctx.t('chg_btn_other') }] : []),
+      { id: `act:yes:cancel_request:${open.id}`, title: ctx.t('clr_btn_cancel') }, { id: 'clr:new', title: ctx.t('clr_btn_new') }] });
+  }
+  const about = again ? {} : whichMatch(text, await openMatches(ctx.phone)); // the one they name, else the newest
+  const match = about.one ?? about.many?.[0];
+  if (match?.assigned_at && clock.now().getTime() - new Date(match.assigned_at).getTime() < FRESH_MS) {
+    await ctx.setState('clarify', 'need', { text });
+    return ctx.reply({ kind: 'buttons', text: ctx.t('clr_match', { ...reqVars(ctx, match), name: match.name }), buttons: [
+      { id: 'act:yes:change_person:' + match.id, title: ctx.t('chg_btn_other') }, { id: `rep:${match.id}:start`, title: ctx.t('btn_report') },
+      { id: 'clr:new', title: ctx.t('clr_btn_new') }] });
+  }
+  return askKind(ctx, text);
+}
+
+async function askKind(ctx: Ctx, text: string): Promise<void> {
+  await ctx.setState('clarify', 'need', { text });
+  const place = findPlace(text)?.name;
+  const row = (id: string, title: TextKey, desc: TextKey) => ({ id, title: ctx.t(title), description: ctx.t(desc) });
+  await ctx.reply({ kind: 'list', text: place ? ctx.t('clr_need_in', { area: place }) : ctx.t('clr_need'), buttonLabel: ctx.t('menu_button'), sections: [{ rows: [
+    row('clr:service', 'menu_service', 'menu_service_desc'), row('clr:shop', 'menu_shop', 'menu_shop_desc'),
+    row('menu:property', 'menu_property', 'menu_property_desc'), row('menu:jobs', 'menu_jobs', 'menu_jobs_desc'),
+    row('menu:register', 'menu_register', 'menu_register_desc'),
+  ] }] });
+}
+
+registerFlow('clarify', {
+  start: async (ctx) => { await ctx.clearState(); await ctx.showMenu(); },
+  handle: async (ctx) => {
+    const said = String(ctx.state.data.text ?? '');
+    const id = ctx.inbound.kind === 'choice' ? ctx.inbound.id : '';
+    if (id === 'clr:rent' || id === 'clr:buy') {
+      const rent = id === 'clr:rent';
+      await startProperty(ctx, `${said} ${rent ? 'for rent' : 'to buy'}`, rent ? 'rent' : 'buy');
+      return;
+    }
+    if (id === 'clr:list') return ctx.startFlow('property');
+    if (id === 'clr:new') return askKind(ctx, '');
+    if (id === 'clr:service' || id === 'clr:shop') {
+      const only = id === 'clr:service' ? 'service' : 'shop';
+      // their words go with the request, so they never type them twice; a word or two says too little to keep
+      if (oneLine(said).length >= 8 && (await startTyped(ctx, said, only))) return;
+      return ctx.startFlow(only);
+    }
+    return clarify(ctx);
+  },
+  typedSteps: [], // whatever they type next goes through the AI and the rules first, like any free message
+});
+
+setClarifier(clarify);

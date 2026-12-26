@@ -85,6 +85,14 @@ export async function sendWhatsApp(to: string, m: Outbound): Promise<string> {
   return String(body?.messages?.[0]?.id ?? '');
 }
 
+/** Blue ticks and "typing..." under their message until our answer arrives (Meta ends it after 25 seconds). */
+export async function showTyping(messageId: string): Promise<void> {
+  await fetch(graph(`${config.meta.phoneNumberId}/messages`), {
+    method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(5000),
+    body: JSON.stringify({ messaging_product: 'whatsapp', status: 'read', message_id: messageId, typing_indicator: { type: 'text' } }),
+  });
+}
+
 const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' };
 
 /** Downloads an incoming photo (ID, selfie, signboard) into the uploads folder. Returns the file name. */

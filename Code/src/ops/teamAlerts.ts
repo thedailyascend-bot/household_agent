@@ -5,7 +5,7 @@ import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
 import { alertAdmins } from '../admin/alerts.js';
 
-export type TeamAlertKind = 'error' | 'send_failed' | 'no_supply' | 'backup_failed';
+export type TeamAlertKind = 'error' | 'send_failed' | 'no_supply' | 'backup_failed' | 'taken_back' | 'worker_cannot';
 
 /**
  * Raises (or counts again) one alert. key groups repeats: the same key within its period is one alert with a

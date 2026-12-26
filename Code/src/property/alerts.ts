@@ -86,7 +86,7 @@ onListingLive(async (listingId) => {
     const lang = (a.lang ?? 'en') as Lang;
     const url = await makeLink(listingId, a.seeker_phone, a.distance_m);
     await send(a.seeker_phone, { kind: 'text', text: t(lang, 'pa_found', {
-      title: titleOf(l, lang), price: formatPrice(l.price, l.purpose, lang), area: l.area ?? '', url }) });
+      title: titleOf(l, lang), price: formatPrice(l.price, l.purpose, lang), area: l.area ?? '', url }) }, { unasked: true });
   }
 });
 

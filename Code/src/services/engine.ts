@@ -9,13 +9,14 @@
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
+import { cleanJob } from './cleanJob.js';
 import { getDb, type Tx } from '../db/index.js';
 import { t, type Lang, type TextKey } from '../i18n.js';
 import { cancelJobs, enqueue, registerJobHandler } from '../jobs/queue.js';
 import { send, type SendStatus } from '../messaging/outbox.js';
 import { signal } from '../safety/reports.js';
 import { templateMessage } from '../messaging/templates.js';
-import { referableSql } from '../members/members.js';
+import { doesSql, referableSql } from '../members/members.js';
 import { registerDeletionHook } from '../privacy/delete.js';
 import { askForPhotoIfMissing, profilePhotoOf } from '../members/profilePhoto.js';
 import { rmSync } from 'node:fs';
@@ -23,6 +24,7 @@ import path from 'node:path';
 import { filesDir } from '../config.js';
 import { checkNoSupply, istHour, raiseTeamAlert } from '../ops/teamAlerts.js';
 import { BADGE_NEW, MATCH_RADIUS_KM } from '../privacy/policy.js';
+import { aboutLines } from '../members/card.js';
 import type { Urgency } from './understand.js';
 
 export const ROUND_MS = 3 * 60_000;
@@ -55,6 +57,7 @@ export interface Request {
   urgency: Urgency; location_name: string | null; status: string; round: number; first_response_at: Date | null;
   assigned_member_id: number | null; created_at: Date;
   preferred_member_id: number | null; preferred_time: Date | null; preferred_label: string | null; photo: string | null;
+  address_note: string | null;
 }
 
 // ---- billing hooks (Phase 8). With billing off they change nothing. ----
@@ -70,6 +73,11 @@ let releaseHook: ReleaseHook = async () => undefined;
 let afterRelease: AfterRelease = async () => {};
 export function setReleaseHooks(inTx: ReleaseHook, after: AfterRelease): void { releaseHook = inTx; afterRelease = after; }
 
+/** The person's request is over: matched, nobody free, or cancelled by them (their second need can start). */
+let settled: ((phone: string) => Promise<void>) | undefined;
+export function onRequestSettled(h: typeof settled): void { settled = h; }
+export const isSettled = async (phone: string): Promise<void> =>  settled?.(phone).catch((e) => console.error('Could not start the second need:', (e as Error).message));
+
 // ---- ranking (Phase 6 replaces the score) ----
 /** Score out of 100 per member. Until Phase 6 everyone gets the same neutral score (the category average). */
 export type ScoreProvider = (tx: Tx, memberIds: number[]) => Promise<Map<number, number>>;
@@ -81,7 +89,12 @@ export function setScoreProvider(p: ScoreProvider): void { scoreProvider = p; }
  * (re)started — a 3-strike return starts again as New — minus jobs the customer said nobody came to.
  */
 const JOBS_SQL = `(select count(*)::int from requests x where x.assigned_member_id = m.id
-  and (m.new_since is null or x.assigned_at >= m.new_since) and x.outcome is distinct from 'no_show')`;
+  and (m.new_since is null or x.assigned_at >= m.new_since) and x.outcome is distinct from 'no_show'
+  and x.closed_reason is distinct from 'changed_person' and x.closed_reason is distinct from 'worker_cannot')`;
+
+/** Someone this customer turned down this week (dropForAnother): not asked again for them. $now is a parameter. */
+const CHANGED_PERSON = (now: string) => `exists (select 1 from alerts a join requests p on p.id = a.request_id where a.member_id = m.id
+  and a.response = 'available' and p.seeker_phone = q.seeker_phone and p.closed_reason in ('changed_person', 'worker_cannot') and p.updated_at > ${now}::timestamptz - interval '7 days')`;
 
 interface Candidate { id: number; ref: string; phone: string; full_name: string; distance_m: number; jobs: number; last_alerted: Date | null; score: number; slot?: 'ranked' | 'new' }
 
@@ -92,11 +105,12 @@ async function selectCandidates(tx: Tx, r: Request): Promise<{ picked: Candidate
             ${JOBS_SQL} as jobs,
             (select max(a.sent_at) from alerts a where a.member_id = m.id) as last_alerted
      from members m, requests q
-     where q.id = $1 and ${referableSql('m')} and m.role = $2 and m.category_id = q.category_id
+     where q.id = $1 and ${referableSql('m')} and m.role = $2 and ${doesSql('m', 'q.category_id')}
        and m.location is not null and m.phone <> q.seeker_phone
        and (m.off_until is null or m.off_until <= $4)
        and not exists (select 1 from reports x where x.member_id = m.id and x.reporter_phone = q.seeker_phone and x.created_at > $4::timestamptz - interval '90 days')
        and not exists (select 1 from alerts a where a.request_id = q.id and a.member_id = m.id)
+       and not ${CHANGED_PERSON('$4')}
        and not exists (select 1 from requests p where p.seeker_phone = q.seeker_phone and p.assigned_member_id = m.id
                        and p.stock_feedback in ('partial', 'not_in_stock') and p.assigned_at > $4::timestamptz - interval '7 days')
        and (st_dwithin(m.location, q.location, $3) or (q.round = 0 and m.id = q.preferred_member_id))`,
@@ -142,6 +156,8 @@ async function categoryName(id: number, lang: Lang): Promise<string> {
   const c = (await db.query<any>('select name_en, name_ta from categories where id = $1', [id])).rows[0];
   return c ? (lang === 'ta' ? c.name_ta : c.name_en) : '';
 }
+/** "Plumber" inside a sentence: "your plumber" (but "your AC mechanic"). */
+export const midSentence = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 async function badgeOf(memberId: number, lang: Lang): Promise<string> {
   const db = await getDb();
   const row = (await db.query<any>(
@@ -155,6 +171,10 @@ async function badgeOf(memberId: number, lang: Lang): Promise<string> {
   return row.stars != null
     ? t(lang, shop ? 'badge_customers_stars' : 'badge_jobs_stars', { jobs, stars: Number(row.stars).toFixed(1) })
     : t(lang, shop ? 'badge_customers' : 'badge_jobs', { jobs });
+}
+/** The badge line, then their experience and what they are good at, in the work asked for (left out: their first). */
+export async function cardOf(memberId: number, lang: Lang, categoryId?: number): Promise<string> {
+  return [await badgeOf(memberId, lang), await aboutLines(memberId, lang, categoryId)].filter(Boolean).join('\n');
 }
 async function tell(phone: string, key: TextKey, vars: Record<string, string | number> = {}, aboutRef?: string): Promise<void> {
   const c = await contactOf(phone);
@@ -180,12 +200,20 @@ export interface NewRequest {
   preferredTime?: Date; preferredLabel?: string;
   /** A photo of the problem, already in the files folder. */
   photo?: string;
+  /** The door number and street, only for the worker they choose (taken out of the description here too). */
+  addressNote?: string;
+  /** They asked for one caste, religion or state only: not passed on, and they are told. */
+  unfair?: boolean;
 }
 
 /** One open request per seeker: returns the existing one instead of creating a second. */
 export async function createRequest(n: NewRequest): Promise<{ request: Request; existing: boolean }> {
   const open = await openRequestOf(n.seekerPhone);
   if (open) return { request: open, existing: true };
+  // everyone asked sees the job text: numbers, links, the address, promises and insults never go with it
+  const job = cleanJob(n.description);
+  const address = [n.addressNote, job.address].filter((x, i, a) => x && a.indexOf(x) === i).join(', ') || null;
+  if (n.unfair || job.fair) await tell(n.seekerPhone, 'fair_note');
   const db = await getDb();
   const now = clock.now();
   // Silent signal (PDF p4): the customer is searching again within an hour of a match — perhaps nobody came.
@@ -196,10 +224,10 @@ export async function createRequest(n: NewRequest): Promise<{ request: Request; 
   if (recent) await signal('re_search', Number(recent.assigned_member_id), { minutesAfterMatch: 60 }, Number(recent.id));
   const r = (await db.query<Request>(
     `insert into requests (ref, module, seeker_phone, category_id, description, urgency, location, location_name, status, created_at, updated_at,
-                           preferred_member_id, preferred_time, preferred_label, photo)
-     values ($1, $2, $3, $4, $5, $6, st_setsrid(st_makepoint($7, $8), 4326)::geography, $9, 'searching', $10, $10, $11, $12, $13, $14) returning *`,
-    [`r_${randomUUID().slice(0, 12)}`, n.module, n.seekerPhone, n.categoryId, n.description || null, n.urgency, n.lng, n.lat, n.locationName ?? null, now,
-      n.preferredMemberId ?? null, n.preferredTime ?? null, n.preferredLabel ?? null, n.photo ?? null],
+                           preferred_member_id, preferred_time, preferred_label, photo, address_note)
+     values ($1, $2, $3, $4, $5, $6, st_setsrid(st_makepoint($7, $8), 4326)::geography, $9, 'searching', $10, $10, $11, $12, $13, $14, $15) returning *`,
+    [`r_${randomUUID().slice(0, 12)}`, n.module, n.seekerPhone, n.categoryId, job.text || null, n.urgency, n.lng, n.lat, n.locationName ?? null, now,
+      n.preferredMemberId ?? null, n.preferredTime ?? null, n.preferredLabel ?? null, n.photo ?? null, n.module === 'service' ? address : null],
   )).rows[0];
   await audit({ actor: 'system', action: 'request.created', subjectRef: r.ref, data: { module: n.module, categoryId: n.categoryId, urgency: n.urgency } });
   await runRound(Number(r.id), 0);
@@ -259,6 +287,7 @@ export async function runRound(requestId: number, expectedRound: number): Promis
     if (seeker) await send(out.r.seeker_phone, { kind: 'buttons', text: t(seekerLang, out.reason === 'no_supply' ? tx.noSupply : tx.unanswered, { category }),
       buttons: [{ id: `act:yes:repeat_request:${out.r.id}`, title: t(seekerLang, 'act_ask_again') }, { id: `act:yes:notify_me:${out.r.id}`, title: t(seekerLang, 'act_notify_me') }] }, {});
     await checkNoSupply(out.r.category_id, out.r.location_name, await categoryName(out.r.category_id, 'en'));
+    await isSettled(out.r.seeker_phone);
     return;
   }
   if (out.kind === 'waiting') {
@@ -337,9 +366,18 @@ export async function respond(alertId: number, phone: string, answer: 'available
   const pic = (await db.query<{ photo: string | null; lang: Lang }>('select r.photo, k.lang from requests r, contacts k where r.id = $1 and k.phone = $2', [out.r.id, phone])).rows[0];
   const wl: Lang = pic?.lang ?? 'en';
   // no photo of their own yet: customers choose people they can see, so the thanks asks for one (at most every 3 days)
-  if (await askForPhotoIfMissing(Number(out.a.member_id))) {
+  const noPhoto = await askForPhotoIfMissing(Number(out.a.member_id));
+  if (noPhoto) {
     await send(phone, { kind: 'buttons', text: `${t(wl, tx.thanks)}\n\n${t(wl, 'pp_nudge')}`, buttons: [{ id: 'pp:start', title: t(wl, 'pp_btn_send') }] });
-  } else await tell(phone, tx.thanks);
+  }
+  // when can they reach? The customer sees it next to the name, and it is the promise the visit is held to.
+  const job = (await db.query<{ preferred_label: string | null; urgency: string }>('select preferred_label, urgency from requests where id = $1', [out.r.id])).rows[0];
+  const askEta = out.r.module === 'service' && !job?.preferred_label;
+  const thanks = noPhoto ? '' : t(wl, tx.thanks);
+  if (askEta) {
+    const codes: Array<[string, TextKey]> = job?.urgency === 'now' ? [['h1', 'eta_h1'], ['h2', 'eta_h2'], ['h3', 'eta_h3']] : job?.urgency === 'today' ? [['h1', 'eta_h1'], ['h3', 'eta_h3'], ['eve', 'eta_eve']] : [['h1', 'eta_h1'], ['h3', 'eta_h3'], ['tmrw', 'eta_tmrw']];
+    await send(phone, { kind: 'buttons', text: [thanks, t(wl, 'eta_q')].filter(Boolean).join('\n\n'), buttons: codes.map(([c, k]) => ({ id: `eta:${out.a.id}:${c}`, title: t(wl, k) })) });
+  } else if (thanks) await tell(phone, tx.thanks);
   // the customer's photo of the problem: sent now, as tapping Available opened WhatsApp's 24-hour window
   if (pic?.photo) await send(phone, { kind: 'image', file: pic.photo, caption: t(wl, 'photo_from_customer') });
   // Tell the seeker: name (the shop's name for shops), badge and distance only. They choose with one tap.
@@ -348,7 +386,7 @@ export async function respond(alertId: number, phone: string, answer: 'available
   const photo = await profilePhotoOf(Number(out.a.member_id)); // the member's own profile photo, if they sent one
   await send(out.r.seeker_phone, {
     kind: 'buttons',
-    text: t(lang, tx.available, { name: out.a.shown_name, distance: dist(out.a.distance_m), badge: await badgeOf(Number(out.a.member_id), lang) }),
+    text: t(lang, tx.available, { name: out.a.shown_name, distance: dist(out.a.distance_m), category: midSentence(await categoryName(out.r.category_id, lang)), card: await cardOf(Number(out.a.member_id), lang, Number(out.r.category_id)) }),
     buttons: [{ id: `job:pick:${out.a.id}`, title: t(lang, 'btn_choose') }],
     ...(photo ? { headerImage: photo } : {}),
   }, { aboutRef: out.a.member_contact_ref });
@@ -400,6 +438,7 @@ export async function assign(requestId: number, pick?: { alertId: number; seeker
       buttons: [{ id: `rep:${out.r.id}:start`, title: t(seeker.lang, 'btn_report') }] });
   }
   for (const o of out.others) await tell(o.phone, TEXT[out.r.module].notChosen);
+  await isSettled(out.r.seeker_phone);
 }
 
 /** Only now do both sides get each other's name, number and location. */
@@ -421,22 +460,24 @@ async function shareDetails(r: Request, memberId: number, auto: boolean): Promis
     // Customer: the shop's name, number and location. Shop: only "a customer is coming for X" (PDF p3, p6)
     // — no customer name or number (an item like a medicine tied to a name would be health data).
     await send(r.seeker_phone, { kind: 'text', text: head + t(sl, 'shop_matched', {
-      name: m.business_name || m.full_name, badge: await badgeOf(memberId, sl), phone: phone(m.phone),
+      name: m.business_name || m.full_name, card: await cardOf(memberId, sl), phone: phone(m.phone),
     }) }, { aboutRef: m.contact_ref });
     if (m.lat != null) await send(r.seeker_phone, { kind: 'location', lat: Number(m.lat), lng: Number(m.lng), name: m.business_name || m.full_name, address: m.location_name ?? undefined }, { aboutRef: m.contact_ref });
     await send(m.phone, { kind: 'text', text: t(m.lang, 'shop_coming', { item: r.description || (await categoryName(r.category_id, m.lang)) }) });
     return;
   }
+  const eta = (await db.query<{ eta: string | null }>("select eta from alerts where request_id = $1 and member_id = $2 and response = 'available'", [r.id, memberId])).rows[0]?.eta;
   await send(r.seeker_phone, { kind: 'text', text: head + t(sl, 'svc_matched', {
-    name: m.business_name || m.full_name, category: await categoryName(r.category_id, sl), badge: await badgeOf(memberId, sl), phone: phone(m.phone),
-  }) }, { aboutRef: m.contact_ref });
+    name: m.business_name || m.full_name, category: midSentence(await categoryName(r.category_id, sl)), card: await cardOf(memberId, sl, Number(r.category_id)), phone: phone(m.phone),
+  }) + (eta ? `\n\n${t(sl, 'act_st_eta', { name: m.business_name || m.full_name, eta })}` : '') }, { aboutRef: m.contact_ref });
   if (m.lat != null) await send(r.seeker_phone, { kind: 'location', lat: Number(m.lat), lng: Number(m.lng), name: m.business_name || m.full_name, address: m.location_name ?? undefined }, { aboutRef: m.contact_ref });
 
   const ml: Lang = m.lang;
   await send(m.phone, { kind: 'text', text: t(ml, 'job_confirmed', {
-    category: await categoryName(r.category_id, ml), description: r.description || '-', when: t(ml, `when_${r.urgency}` as TextKey),
+    category: await categoryName(r.category_id, ml), description: r.description || '-', when: r.preferred_label || t(ml, `when_${r.urgency}` as TextKey),
     name: s.display_name || t(ml, 'customer'), phone: phone(r.seeker_phone),
   }) }, { aboutRef: s.ref });
+  if (r.address_note) await send(m.phone, { kind: 'text', text: t(ml, 'job_address', { address: r.address_note }) }, { aboutRef: s.ref });
   await send(m.phone, { kind: 'location', lat: Number(s.lat), lng: Number(s.lng), name: s.display_name || t(ml, 'customer'), address: s.location_name ?? undefined }, { aboutRef: s.ref });
 }
 
@@ -460,6 +501,63 @@ export async function cancelOpen(phone: string, reason = 'seeker_cancelled'): Pr
   return true;
 }
 
+// ---- seeker wants someone else ----
+/** Is there anyone else nearby to ask, apart from whoever is available or matched on this request? */
+export async function othersNear(requestId: number): Promise<boolean> {
+  const db = await getDb();
+  return (await db.query(
+    `select 1 from members m, requests q where q.id = $1 and ${referableSql('m')} and ${doesSql('m', 'q.category_id')}
+       and m.role = case when q.module = 'shop' then 'shop' else 'worker' end
+       and m.location is not null and m.phone <> q.seeker_phone and (m.off_until is null or m.off_until <= $2)
+       and not exists (select 1 from alerts a where a.request_id = q.id and a.member_id = m.id and a.response = 'available')
+       and not exists (select 1 from reports x where x.member_id = m.id and x.reporter_phone = q.seeker_phone and x.created_at > $2::timestamptz - interval '90 days')
+       and not ${CHANGED_PERSON('$2')} and st_dwithin(m.location, q.location, $3) limit 1`,
+    [requestId, clock.now(), MATCH_RADIUS_KM * 1000])).rows.length > 0;
+}
+
+/** Ends an offered or matched request because the customer does not want that person, and tells the person.
+ *  Not a complaint: no report, no strike, no follow-up question. False if it was already over. */
+export async function dropForAnother(requestId: number, phone: string): Promise<boolean> {
+  const db = await getDb();
+  const now = clock.now();
+  const out = await db.transaction(async (tx) => {
+    const r = (await tx.query<Request>(
+      `update requests set status = 'cancelled', closed_reason = 'changed_person', updated_at = $3
+       where id = $1 and seeker_phone = $2 and status in ('offered', 'assigned') and outcome is null returning *`, [requestId, phone, now])).rows[0];
+    if (!r) return null;
+    for (const k of [keyPick(r.ref), keyRound(r.ref), `req:${r.ref}:followup`]) await cancelJobs(k, tx);
+    await audit({ actor: 'seeker', action: 'request.cancelled', subjectRef: r.ref, reason: 'changed_person' }, tx);
+    return (await tx.query<{ phone: string }>(
+      `select m.phone from alerts a join members m on m.id = a.member_id
+       where a.request_id = $1 and a.response = 'available' and ($2::bigint is null or m.id = $2)`, [r.id, r.assigned_member_id])).rows;
+  });
+  if (!out) return false;
+  for (const w of out) await tell(w.phone, 'job_customer_cancelled');
+  return true;
+}
+
+/** The worker (or shop) can not come after all. Chosen: the booking ends (the customer is offered someone else).
+ *  Not chosen yet: they are taken off the list; with nobody else free the search goes on. */
+export async function releaseJob(requestId: number, alertId: number): Promise<'was_chosen' | 'others_free' | 'nobody_left' | null> {
+  const db = await getDb();
+  const now = clock.now();
+  return db.transaction(async (tx) => {
+    const r = (await tx.query<Request & { assigned_alert_id: number | null }>("select * from requests where id = $1 and status in ('offered', 'assigned') and outcome is null for update", [requestId])).rows[0];
+    if (!r) return null;
+    if (r.status === 'assigned') {
+      if (Number(r.assigned_alert_id) !== alertId) return null;
+      await tx.query("update requests set status = 'cancelled', closed_reason = 'worker_cannot', updated_at = $2 where id = $1", [r.id, now]);
+      await cancelJobs(`req:${r.ref}:followup`, tx);
+      return 'was_chosen';
+    }
+    await tx.query("update alerts set response = 'declined', responded_at = $2 where id = $1 and response = 'available'", [alertId, now]);
+    if ((await tx.query("select 1 from alerts where request_id = $1 and response = 'available'", [r.id])).rows.length) return 'others_free';
+    await tx.query("update requests set status = 'searching', updated_at = $2 where id = $1", [r.id, now]);
+    await cancelJobs(keyPick(r.ref), tx);
+    return 'nobody_left';
+  });
+}
+
 // ---- timers ----
 registerJobHandler('request.round_timeout', async (p) => { await runRound(Number(p.requestId), Number(p.round)); });
 registerJobHandler('request.pick_timeout', async (p) => { await assign(Number(p.requestId)); });
@@ -475,7 +573,7 @@ registerJobHandler('request.followup', async (p) => {
        and not exists (select 1 from reports x where x.request_id = requests.id) returning *`, [p.requestId, clock.now()])).rows[0];
   if (!r) return; // customer deleted their data, member gone, already asked, or already answered/reported
   const status = await h(r);
-  if (status && status !== 'sent') {
+  if (status && status !== 'sent' && status !== 'quiet') {
     // Not delivered (e.g. real phone without an approved template): release the claim, try once more tomorrow.
     await db.query('update requests set followup_sent_at = null where id = $1', [r.id]);
     if (!p.retry) await enqueue({ type: 'request.followup', key: `req:${r.ref}:followup`, delayMs: FOLLOWUP_MS, payload: { requestId: r.id, retry: true } });
@@ -494,7 +592,7 @@ registerDeletionHook(async (person) => {
   // Their requests stay as anonymous records (the link to them is cut by the database when the
   // contact row goes): the problem text goes, the location is rounded to about 1 km.
   await db.query(
-    `update requests set description = null,
+    `update requests set description = null, address_note = null,
             location = st_setsrid(st_makepoint(round(st_x(location::geometry)::numeric, 2), round(st_y(location::geometry)::numeric, 2)), 4326)::geography
      where seeker_phone = $1`, [person.phone]);
   // Their name, number and pin leave other people's chats too.

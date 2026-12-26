@@ -20,6 +20,10 @@ function build() {
   port: Number(str('PORT', '3000')),
   /** Meta webhook only. This is the one port the tunnel exposes. */
   webhookPort: Number(str('WEBHOOK_PORT', '3001')),
+  /** Our first answer comes about this long after their message (reading and typing). None on a test database. */
+  replyPauseMs: Number(str('REPLY_PAUSE_MS', str('DATA_DIR') === 'memory' ? '0' : '2000')) || 0,
+  /** The AI reads every message, and the fixed answer prepared for it, before it goes out. */
+  aiReadsReplies: str('AI_READS_REPLIES', 'on') !== 'off',
   billingEnabled: str('BILLING_ENABLED', 'false') === 'true',
   /** Local database and uploaded files live here (used when DATABASE_URL / SUPABASE_URL are empty). */
   dataDir: str('DATA_DIR', serverless ? '/tmp/household-agent' : './data'),

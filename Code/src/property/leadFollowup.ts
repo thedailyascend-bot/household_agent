@@ -37,8 +37,8 @@ registerJobHandler('lead.followup', async (p) => {
   if (!l) return; // the customer deleted their data, the brokers are gone, already asked, or already answered/reported
   const lang: Lang = (await db.query<any>('select lang from contacts where phone = $1', [l.seeker_phone])).rows[0]?.lang ?? 'en';
   const status = await send(l.seeker_phone, templateMessage('lead_followup', lang, [leadWhat(l, lang), l.area || '-'],
-    [`lf:found:${l.id}`, `lf:look:${l.id}`, `lf:prob:${l.id}`]));
-  if (status !== 'sent') {
+    [`lf:found:${l.id}`, `lf:look:${l.id}`, `lf:prob:${l.id}`]), { unasked: true });
+  if (status !== 'sent' && status !== 'quiet') {
     // Not delivered (e.g. a real phone without an approved template): release the claim, try once more tomorrow.
     await db.query('update leads set followup_sent_at = null where id = $1', [l.id]);
     if (!p.retry) await enqueue({ type: 'lead.followup', key: `lead:${l.ref}:followup`, delayMs: LEAD_FOLLOWUP_MS, payload: { leadId: l.id, retry: true } });

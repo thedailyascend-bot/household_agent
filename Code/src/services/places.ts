@@ -45,7 +45,7 @@ const LANDMARKS: Array<[string, string]> = [
 const byName = (name: string) => PLACES.find((p) => p.name === name);
 
 /** Edit distance, for typed misspellings ("mogapair", "korathur"). */
-function distance(a: string, b: string): number {
+export function distance(a: string, b: string): number {
   const d = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     let prev = d[0]!; d[0] = i;
@@ -89,7 +89,8 @@ function findExact(text: string): Place | undefined {
   for (const place of PLACES) {
     for (const a of place.aliases) {
       const latin = /^[a-z0-9 .]+$/.test(a);
-      const hit = latin ? new RegExp(`(^|[^a-z0-9])${escape(a)}([^a-z0-9]|$)`).test(lower) : lower.includes(a);
+      const stem = a.replace(/ம்$|்$/, ''); // Tamil endings: அம்பத்தூர் -> அம்பத்தூரில், பட்டரவாக்கம் -> பட்டரவாக்கத்தில்
+      const hit = latin ? new RegExp(`(^|[^a-z0-9])${escape(a)}([^a-z0-9]|$)`).test(lower) : lower.includes(stem);
       if (hit && (!best || a.length > best.len)) best = { place, len: a.length };
     }
   }

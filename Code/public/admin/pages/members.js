@@ -14,14 +14,14 @@ async function drawList() {
   tab.set(counts);
   const rows = tab.value ? all.filter((r) => r.status === tab.value) : all;
   shown = rows;
-  meta.replaceChildren(`${rows.length} ${rows.length === 1 ? 'member' : 'members'}`, rows.length ? ' · click one to open their details (opening is logged)' : '',
-    role.value ? ` · ${ROLE[role.value]}s` : '', search.value.trim() ? ` · matching "${search.value.trim()}"` : '');
+  meta.replaceChildren(el('span', {}, `${rows.length} ${rows.length === 1 ? 'member' : 'members'}`, rows.length ? el('span', { class: 'pc' }, ' · click one to open their details (opening is logged)') : '',
+    role.value ? ` · ${ROLE[role.value]}s` : '', search.value.trim() ? ` · matching "${search.value.trim()}"` : ''));
   listBox.replaceChildren(rows.length ? table([
     { label: 'Member', render: (r) => who(r.full_name || '–', r.business_name || r.category || '') },
-    { label: 'Role', render: (r) => roleBadge(r.role, ROLE[r.role]) },
-    { label: 'Work / type', render: (r) => r.category ?? el('span', { class: 'muted' }, '–') },
-    { label: 'Status', render: (r) => statusTag(r.status) },
-    { label: 'Since', render: (r) => el('span', { title: fmtTime(r.verified_at ?? r.submitted_at) }, ago(r.verified_at ?? r.submitted_at)) },
+    { label: 'Role', m: 'plain', render: (r) => roleBadge(r.role, ROLE[r.role]) },
+    { label: 'Work / type', m: (r) => (r.business_name ? 'plain' : 'hide'), render: (r) => r.category ?? el('span', { class: 'muted' }, '–') },
+    { label: 'Status', m: 'end', render: (r) => statusTag(r.status) },
+    { label: 'Since', m: 'plain', render: (r) => el('span', { title: fmtTime(r.verified_at ?? r.submitted_at) }, ago(r.verified_at ?? r.submitted_at)) },
   ], rows, { onClick: (r) => open(r), selected: (r) => r.id === selected })
     : empty(tab.value || role.value || search.value.trim() ? 'No members match' : 'No members yet', tab.value || search.value.trim() ? 'Try another tab or clear the search.' : 'People who join on WhatsApp as a worker, shop, broker, owner, job seeker or company appear here.', 'members'));
 }

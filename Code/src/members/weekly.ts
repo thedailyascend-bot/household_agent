@@ -14,7 +14,7 @@ import { commandAction, registerAction } from '../conversation/actions.js';
 const IST = 5.5 * 3600_000;
 const JOB = 'members.weekly';
 
-export interface Week { memberId: number; phone: string; lang: Lang; name: string; alerts: number; answered: number; missed: number; won: number; medianSec: number | null; hasPhoto: boolean }
+export interface Week { memberId: number; phone: string; lang: Lang; name: string; alerts: number; answered: number; missed: number; won: number; medianSec: number | null; hasPhoto: boolean; hasExperience?: boolean }
 
 /** India-time week label of the Monday that starts the week containing t, e.g. '2026-12-07'. */
 export function weekOf(t: Date): string {
@@ -28,7 +28,7 @@ export async function weekStats(memberIds: number[] | 'all', now = clock.now()):
   const to = new Date(Date.parse(`${weekOf(now)}T00:00:00Z`) - IST); // this Monday 00:00 IST
   const from = new Date(to.getTime() - 7 * 86400_000);
   const rows = (await db.query<any>(
-    `select m.id, m.phone, k.lang, split_part(coalesce(m.business_name, m.full_name), ' ', 1) as name, m.profile_photo,
+    `select m.id, m.phone, k.lang, split_part(coalesce(m.business_name, m.full_name), ' ', 1) as name, m.profile_photo, m.experience_years,
        count(a.id) filter (where a.delivery = 'sent')::int as alerts,
        count(a.id) filter (where a.delivery = 'sent' and a.response is not null)::int as answered,
        count(a.id) filter (where a.delivery = 'sent' and a.response is null)::int as missed,
@@ -40,13 +40,14 @@ export async function weekStats(memberIds: number[] | 'all', now = clock.now()):
      group by m.id, k.lang order by m.id`,
     [from, to, memberIds === 'all' ? null : memberIds])).rows;
   return rows.map((r) => ({ memberId: Number(r.id), phone: r.phone, lang: (r.lang ?? 'en') as Lang, name: r.name, alerts: r.alerts, answered: r.answered,
-    missed: r.missed, won: r.won, medianSec: r.median_sec == null ? null : Math.round(Number(r.median_sec)), hasPhoto: !!r.profile_photo }));
+    missed: r.missed, won: r.won, medianSec: r.median_sec == null ? null : Math.round(Number(r.median_sec)), hasPhoto: !!r.profile_photo, hasExperience: r.experience_years != null }));
 }
 
 /** The one most useful tip, or undefined. */
 export function tipOf(w: Week): TextKey | undefined {
   if (!w.hasPhoto) return 'wk_tip_photo';
   if (w.missed >= 3) return 'wk_tip_off';
+  if (w.hasExperience === false) return 'wk_tip_profile';
   if (w.medianSec != null && w.medianSec > 120) return 'wk_tip_fast';
   return undefined;
 }
@@ -80,7 +81,7 @@ export async function sendWeekly(now = clock.now()): Promise<number> {
     if (!w.alerts) continue;
     const claimed = (await db.query('insert into weekly_summaries (member_id, week, created_at) values ($1, $2, $3) on conflict do nothing returning 1', [w.memberId, week, now])).rows.length;
     if (!claimed) continue;
-    const status = await send(w.phone, templateMessage('weekly_summary', w.lang, lines(w)));
+    const status = await send(w.phone, templateMessage('weekly_summary', w.lang, lines(w)), { unasked: true });
     await db.query('update weekly_summaries set delivery = $3 where member_id = $1 and week = $2', [w.memberId, week, status]);
     if (status === 'sent') sent++;
   }

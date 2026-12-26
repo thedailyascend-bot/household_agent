@@ -224,7 +224,7 @@ async function draw() {
 
     // 3 + 4
     el('div', { class: 'ap-row one' }, attention(o)),
-    ops?.alerts?.length ? el('div', { class: 'ap-row one' }, teamAlerts(ops.alerts)) : null,
+    ops?.alerts?.length ? el('div', { class: 'ap-row one' }, teamAlerts(ops.alerts)) : '', // '' and not null: replaceChildren would write the word "null"
 
     // 5
     el('div', { class: 'ap-row wide-left' },

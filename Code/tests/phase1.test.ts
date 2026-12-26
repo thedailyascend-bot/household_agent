@@ -67,13 +67,16 @@ test('menu choice for a flow not built yet says so', async () => {
   assert.match((await lastOut(sim)).body.text, /being built/);
 });
 
-test('TAMIL switches language; unknown text gets "did not understand"', async () => {
+test('TAMIL switches language; unknown text gets a question that helps, never "did not understand"', async () => {
   await say(sim, { kind: 'text', text: 'TAMIL' });
   assert.match((await lastOut(sim)).body.text, /வணக்கம்/);
   assert.equal((await getContact(sim))?.lang, 'ta');
   await say(sim, { kind: 'text', text: 'ENGLISH' });
   await say(sim, { kind: 'text', text: 'asdfgh' });
-  assert.match((await lastOut(sim)).body.text, /did not understand/);
+  const m = (await lastOut(sim)).body;
+  assert.match(m.text, /What do you need help with/);
+  assert.doesNotMatch(m.text, /did not understand|Sorry/);
+  assert.equal(m.sections[0].rows.length, 5);
 });
 
 test('WhatsApp limits are enforced for every channel', async () => {

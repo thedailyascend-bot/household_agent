@@ -1,6 +1,7 @@
 // Changes to a request asked for in words, each confirmed first: book the same worker again, a set time,
 // make it urgent, another area, extra details, a question to the shops that replied. And a photo of the
 // problem sent after the request started (shared only with the people already asked).
+import { cleanJob } from './cleanJob.js';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { audit } from '../audit.js';
@@ -172,14 +173,14 @@ registerAction({
     if (!r) return null;
     if (value === PROBE) return { arg: '' };
     const m = value.trim().match(/^(?:add|note|also|details?|more details?|extra)\s*[:\-]\s*(.+)$/i) ?? value.trim().match(/^(?:please )?add (?:that |this )?(.+)$/i);
-    const extra = oneLine((m?.[1] ?? value).trim(), 150);
+    const extra = oneLine(cleanJob(m?.[1] ?? value).text, 150); // everyone asked sees it: no numbers, links or address
     return extra ? { arg: String(r.id), question: ctx.t('ad_q', { extra }) } : null;
   },
   run: async (ctx, arg, value) => {
     const r = await openRequest(ctx.phone);
     if (!r || String(r.id) !== arg) return;
     const m = value.trim().match(/^(?:add|note|also|details?|more details?|extra)\s*[:\-]\s*(.+)$/i) ?? value.trim().match(/^(?:please )?add (?:that |this )?(.+)$/i);
-    const extra = oneLine((m?.[1] ?? value).trim(), 150);
+    const extra = oneLine(cleanJob(m?.[1] ?? value).text, 150); // everyone asked sees it: no numbers, links or address
     const db = await getDb();
     await db.query('update requests set description = left(concat_ws($3::text, description, $2::text), 400), updated_at = $4 where id = $1', [r.id, extra, '; ', clock.now()]);
     const n = await tellAsked(r.id, 'upd_details', () => ({ extra }));
@@ -207,13 +208,13 @@ registerAction({
     const s = await shopsThatReplied(ctx.phone);
     if (!s) return null;
     if (value === PROBE) return { arg: '' };
-    const q = oneLine(value.trim(), 150);
+    const q = oneLine(cleanJob(value).text, 150);
     return q ? { arg: String(s.r.id), question: ctx.t('aq_q', { n: s.alerts.length, q }) } : null;
   },
   run: async (ctx, arg, value) => {
     const s = await shopsThatReplied(ctx.phone);
     if (!s || String(s.r.id) !== arg) return;
-    const q = oneLine(value.trim(), 150);
+    const q = oneLine(cleanJob(value).text, 150);
     const db = await getDb();
     const qid = (await db.query<{ id: number }>('insert into request_questions (request_id, text, created_at) values ($1, $2, $3) returning id', [s.r.id, q, clock.now()])).rows[0]!.id;
     for (const a of s.alerts) {

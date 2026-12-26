@@ -165,7 +165,7 @@ async function draw() {
 
   root.replaceChildren(el('div', { class: 'settings' },
     el('nav', { class: 'set-nav', 'aria-label': 'Settings sections' }, menu.map((m) => (m
-      ? el('a', { href: `#settings`, 'data-sec': m[0], onclick: (ev) => { ev.preventDefault(); scrollPanelTo(document.getElementById(`set-${m[0]}`)); } }, icon(m[2]), m[1])
+      ? el('a', { href: `#settings`, 'data-sec': m[0], onclick: (ev) => { ev.preventDefault(); goTo(m[0], false); } }, icon(m[2]), m[1])
       : el('div', { class: 'set-nav-sep' })))),
     el('div', { class: 'set-body' },
       e.demo ? el('div', { class: 'note warn', style: 'margin-bottom:20px' }, 'Demo server: saving here changes the same Code\\.env the real server uses.') : null,
@@ -218,13 +218,27 @@ async function draw() {
     )));
   updateBar();
   spyMenu();
+  showOnPhone(section1);
   if (window.pageSub) goTo(window.pageSub);
 }
 
 /** Scroll to a section, e.g. from a Home link '#settings/whatsapp'. */
-export function goTo(sec) {
+export function goTo(sec, flash = true) {
   const t = sec && document.getElementById(`set-${sec}`);
-  if (t) { scrollPanelTo(t); t.querySelector('.card')?.animate([{ boxShadow: '0 0 0 3px rgba(0,91,211,.35)' }, { boxShadow: '0 0 0 0 rgba(0,91,211,0)' }], { duration: 1400 }); }
+  if (t) showOnPhone(sec);
+  if (t && phone.matches) { scrollTo({ top: 0 }); return; }
+  if (t) { scrollPanelTo(t); if (flash) t.querySelector('.card')?.animate([{ boxShadow: '0 0 0 3px rgba(0,91,211,.35)' }, { boxShadow: '0 0 0 0 rgba(0,91,211,0)' }], { duration: 1400 }); }
+}
+
+// Phones show one section at a time (admin.css), picked from the row of names on top; all ten together were a very long page.
+const phone = matchMedia('(max-width: 560px)');
+let section1 = 'business';
+function showOnPhone(sec) {
+  section1 = sec;
+  root.querySelectorAll('.set-sec').forEach((s) => s.classList.toggle('cur', s.id === `set-${sec}`));
+  if (!phone.matches) return;
+  const nav = root.querySelector('.set-nav');
+  nav.querySelectorAll('a').forEach((a) => { const on = a.dataset.sec === sec; a.classList.toggle('on', on); if (on) nav.scrollTo({ left: a.offsetLeft - nav.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2 }); });
 }
 
 /** Highlights the menu entry for the section in view. */
@@ -233,6 +247,7 @@ function spyMenu() {
   const links = [...root.querySelectorAll('.set-nav a')];
   const onScroll = () => {
     if (!root.isConnected || (links[0] && !links[0].isConnected)) { main.removeEventListener('scroll', onScroll); removeEventListener('scroll', onScroll); return; }
+    if (phone.matches) return;
     let cur = links[0];
     for (const a of links) { const sct = document.getElementById(`set-${a.dataset.sec}`); if (sct && sct.getBoundingClientRect().top < 140) cur = a; }
     links.forEach((a) => a.classList.toggle('on', a === cur));

@@ -2,11 +2,15 @@
 // POST /login, and the session cookie added to every request to that test server. No bypass.
 import { randomBytes } from 'node:crypto';
 
+/** The password of the last admin made here, for actions that ask for it again. */
+export let testPassword = '';
+
 export async function signInForTests(base: string): Promise<string> {
   const { createAdmin } = await import('../src/admin/auth.js');
   const name = `tester${randomBytes(3).toString('hex')}`;
   const password = randomBytes(18).toString('base64');
   await createAdmin(name, password);
+  testPassword = password;
   const res = await fetch(`${base}/login`, {
     method: 'POST', redirect: 'manual',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

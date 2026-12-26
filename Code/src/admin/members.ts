@@ -1,7 +1,7 @@
 // Dashboard: verification queue and members. Every view of a person's details or photos is
 // recorded in the legal log; decisions go there as reason CODES (free text stays on the member row).
 import { currentAdmin } from './auth.js';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express, { type Router } from 'express';
 import { audit } from '../audit.js';
@@ -11,12 +11,13 @@ import { profilePhotoOf, removeProfilePhoto } from '../members/profilePhoto.js';
 import { getDb } from '../db/index.js';
 import type { TextKey } from '../i18n.js';
 import { t } from '../i18n.js';
-import { getContact } from '../messaging/contacts.js';
 import { send } from '../messaging/outbox.js';
-import { approvalMessage, templateMessage } from '../messaging/templates.js';
 import { getMember, nameMatch } from '../members/members.js';
-import { RETENTION } from '../privacy/policy.js';
 import { reversePenalty } from '../services/shops.js';
+import { tradesOf } from '../members/tradeStore.js';
+import { approveMember, rejectMember } from '../members/decide.js';
+import { autoApprovalOn, autoCheckOf, autoReport, ruleText, setAutoApproval } from '../members/autoApprove.js';
+import { aiOn } from '../services/ai.js';
 import { breakdownOf } from '../safety/score.js';
 
 export const REJECT_REASONS = ['photo_unclear', 'name_mismatch', 'selfie_mismatch', 'under_18', 'unmasked_aadhaar', 'duplicate', 'company_docs_invalid', 'other'] as const;
@@ -32,13 +33,24 @@ export function membersAdminRouter(): Router {
   const r = express.Router();
   r.use('/admin/api/members', express.json({ limit: '50kb' }));
 
+  // Automatic approval of workers and shops: the switch, what it did, and its rules.
+  r.get('/admin/api/auto-approval', async (_req, res) => { res.json(await autoReport()); });
+  r.post('/admin/api/auto-approval', async (req, res) => {
+    if (typeof req.body?.enabled !== 'boolean') { res.status(400).json({ error: 'enabled must be true or false' }); return; }
+    if (req.body.enabled && !aiOn()) { res.status(400).json({ error: 'Add the Anthropic API key in Settings first' }); return; }
+    await setAutoApproval(req.body.enabled, currentAdmin());
+    res.json(await autoReport());
+  });
+
   r.get('/admin/api/members', async (req, res) => {
     const db = await getDb();
     const status = String(req.query.status ?? '');
     const role = String(req.query.role ?? '');
     const q = String(req.query.q ?? '').trim().toLowerCase();
     const rows = await db.query(
-      `select ${MEMBER_COLS} ${FROM}
+      `select ${MEMBER_COLS}, (select json_build_object('outcome', a.outcome, 'reason', a.reason) from member_auto_checks a
+         where a.member_id = m.id and a.submitted_at = m.submitted_at) as auto,
+         (select min(j.run_at) from jobs j where j.key = 'autocheck:' || m.id and j.status = 'pending' and m.status = 'pending_review') as auto_at ${FROM}
        where ($1 = '' or m.status = $1) and ($2 = '' or m.role = $2)
          and ($3 = '' or strpos(lower(coalesce(m.full_name, '') || ' ' || coalesce(m.business_name, '')), $3) > 0 or strpos(m.phone, $3) > 0)
          and m.status <> 'draft'
@@ -46,7 +58,8 @@ export function membersAdminRouter(): Router {
        limit 300`,
       [status, role, q],
     );
-    res.json(rows.rows);
+    const on = await autoApprovalOn();
+    res.json(rows.rows.map((x: any) => ({ ...x, auto: x.auto ? { ...x.auto, text: ruleText(x.auto.reason) } : null, auto_at: on ? x.auto_at : null })));
   });
 
   r.get('/admin/api/members/:id', async (req, res) => {
@@ -69,7 +82,7 @@ export function membersAdminRouter(): Router {
     await audit({ actor: currentAdmin(), action: 'admin.viewed_member', subjectRef: m.ref, reason: 'Opened in dashboard' });
     const year = new Date(clock.now().getTime() + 5.5 * 3600_000).getUTCFullYear();
     res.json({
-      member: m, jobRoles, files: files.rows, otherRoles: otherRoles.rows, sameIdentity: sameIdentity.rows, penalties,
+      member: m, jobRoles, trades: m.role === 'worker' ? await tradesOf(Number(m.id)) : [], files: files.rows, otherRoles: otherRoles.rows, sameIdentity: sameIdentity.rows, penalties,
       score: m.status === 'draft' || m.status === 'pending_review' || m.status === 'rejected' ? null : await breakdownOf(Number(m.id)),
       safety: {
         suspension: { reason: m.suspension_reason, until: m.suspended_until },
@@ -80,7 +93,7 @@ export function membersAdminRouter(): Router {
           'select id, level, reason, status, points, created_at, review_note from reports where member_id = $1 order by id desc limit 30', [m.id])).rows,
       },
       checks: { ageFromBirthYear: m.birth_year ? year - m.birth_year : null },
-      reasons: REJECT_REASONS,
+      reasons: REJECT_REASONS, autoCheck: await autoCheckOf(Number(m.id)),
     });
   });
 
@@ -121,13 +134,6 @@ export function membersAdminRouter(): Router {
     if (m.status !== 'pending_review') { res.status(409).json({ error: `This application is ${m.status}, not waiting for review` }); return; }
     const note = String(b.note ?? '').trim().slice(0, 500) || null;
     const db = await getDb();
-    const now = clock.now();
-    const photosGone = new Date(now.getTime() + RETENTION.idPhotosAfterDecisionDays * 86400_000);
-    const contact = await getContact(m.phone);
-    const lang = contact?.lang ?? 'en';
-    // a company's approval names the company; everyone else's names their role
-    const roleLabel = m.role === 'employer' ? (m.business_name ?? t(lang, 'role_employer')) : t(lang, `role_${m.role}` as TextKey);
-    const firstName = (m.full_name ?? '').split(' ')[0];
 
     if (b.decision === 'approve') {
       if (b.ageConfirmed !== true) { res.status(400).json({ error: 'Tick "18 or older per the ID" to approve' }); return; }
@@ -143,39 +149,18 @@ export function membersAdminRouter(): Router {
       }
       const match = nameMatch(m.full_name ?? '', idName ?? '');
       if (match === 'mismatch' && !note) { res.status(400).json({ error: 'The names do not match. Add a note explaining why you still approve.' }); return; }
-      await db.transaction(async (tx) => {
-        await tx.query(
-          `update members set status = 'verified', verified_at = $2, reviewed_at = $2, reviewed_by = $3, id_name = $4, name_match = $5,
-             age_confirmed = true, decision_reason = $6, updated_at = $2 where id = $1`,
-          [m.id, now, currentAdmin(), idName, match, note]);
-        await tx.query("update member_files set delete_after = $2 where member_id = $1 and kind in ('id_photo', 'selfie')", [m.id, photosGone]);
-        if (m.role === 'employer') await tx.query("update member_files set doc_checked_by = $2 where member_id = $1 and kind = 'company_doc'", [m.id, currentAdmin()]);
-        await audit({ actor: currentAdmin(), action: 'member.verified', subjectRef: m.ref, reason: match === 'mismatch' ? 'approved_with_override' : 'approved',
-          data: { role: m.role, idMethod: m.id_method, nameMatch: match } }, tx);
-      });
-      const delivery = await send(m.phone, approvalMessage(m.role, lang, firstName, roleLabel));
-      await (await import('../services/waitlist.js')).waitlistFor(Number(m.id)); // anyone waiting for this kind of help nearby
-      res.json({ ok: true, status: 'verified', nameMatch: match, delivery });
+      const r = await approveMember(m, { by: currentAdmin(), idName, note });
+      if (!r) { res.status(409).json({ error: 'This application was decided or changed a moment ago. Open it again.' }); return; }
+      res.json({ ok: true, status: 'verified', nameMatch: r.nameMatch, delivery: r.delivery });
       return;
     }
 
     if (b.decision === 'reject') {
       const code = String(b.reasonCode ?? '');
       if (!(REJECT_REASONS as readonly string[]).includes(code)) { res.status(400).json({ error: 'Choose a reason' }); return; }
-      let deletedNow: string[] = [];
-      await db.transaction(async (tx) => {
-        await tx.query(
-          `update members set status = 'rejected', reviewed_at = $2, reviewed_by = $3, decision_reason = $4, updated_at = $2 where id = $1`,
-          [m.id, now, currentAdmin(), note]);
-        await tx.query("update member_files set delete_after = $2 where member_id = $1 and kind in ('id_photo', 'selfie')", [m.id, photosGone]);
-        if (code === 'unmasked_aadhaar') { // a full Aadhaar number must not stay with us even for a week
-          deletedNow = (await tx.query<{ file: string }>("delete from member_files where member_id = $1 and kind = 'id_photo' returning file", [m.id])).rows.map((x) => x.file);
-        }
-        await audit({ actor: currentAdmin(), action: 'member.rejected', subjectRef: m.ref, reason: code, data: { role: m.role } }, tx);
-      });
-      deletedNow.forEach((f) => rmSync(path.join(privateDir(), path.basename(f)), { force: true }));
-      const delivery = await send(m.phone, templateMessage('verification_rejected', lang, [firstName, roleLabel, t(lang, `rej_${code}` as TextKey)], ['menu:register', 'nav:menu']));
-      res.json({ ok: true, status: 'rejected', delivery });
+      const r = await rejectMember(m, { by: currentAdmin(), code, note });
+      if (!r) { res.status(409).json({ error: 'This application was decided or changed a moment ago. Open it again.' }); return; }
+      res.json({ ok: true, status: 'rejected', delivery: r.delivery });
       return;
     }
     res.status(400).json({ error: 'decision must be approve or reject' });

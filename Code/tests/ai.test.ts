@@ -2,7 +2,7 @@
 Object.assign(process.env, {
   DATA_DIR: 'memory', DATABASE_URL: '', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '',
   META_APP_SECRET: 'test-app-secret', META_VERIFY_TOKEN: 'test-verify', META_PHONE_NUMBER_ID: '', META_ACCESS_TOKEN: '',
-  ANTHROPIC_API_KEY: 'test-key-not-real', AI_MODEL: 'claude-sonnet-5-5', AGENT_NAME: 'Household Agent', LAUNCH_AREA: 'Ambattur', DEMO_IDENTITY_CHECK: 'on',
+  ANTHROPIC_API_KEY: 'test-key-not-real', AI_READS_REPLIES: 'off', AI_MODEL: 'claude-sonnet-5-5', AGENT_NAME: 'Household Agent', LAUNCH_AREA: 'Ambattur', DEMO_IDENTITY_CHECK: 'on',
   RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '', AGENT_WHATSAPP_NUMBER: '',
 });
 

@@ -16,10 +16,10 @@ async function drawList() {
   shown = rows;
   listBox.replaceChildren(table([
     { label: 'Property ID', render: (l) => el('div', {}, el('b', {}, l.property_id), el('div', { class: 'muted small' }, title(l))) },
-    { label: 'Price', render: (l) => price(l.price, l.purpose) },
-    { label: 'Area', key: 'area' },
-    { label: 'Listed by', render: (l) => el('div', {}, l.lister, el('div', { class: 'muted small' }, l.role === 'broker' ? 'broker (shown first)' : 'owner')) },
-    { label: 'Status', render: (l) => el('div', {}, tag(...STATUS[l.status]), l.lister_status !== 'verified' ? el('div', {}, tag('lister not verified: hidden', 'failed')) : null) },
+    { label: 'Price', m: 'block', render: (l) => price(l.price, l.purpose) },
+    { label: 'Area', m: 'plain', key: 'area' },
+    { label: 'Listed by', m: 'plain', render: (l) => el('div', {}, l.lister, el('div', { class: 'muted small' }, l.role === 'broker' ? 'broker (shown first)' : 'owner')) },
+    { label: 'Status', m: 'end', render: (l) => el('div', {}, tag(...STATUS[l.status]), l.lister_status !== 'verified' ? el('div', {}, tag('lister not verified: hidden', 'failed')) : null) },
     { label: 'Enquiries', key: 'enquiries' },
     { label: 'Ends', render: (l) => el('span', { title: fmtTime(l.expires_at) }, l.status === 'active' ? ago(l.expires_at) : '–') },
   ], rows, { onClick: (l) => open(l), selected: (l) => l.id === selected }));
@@ -65,12 +65,12 @@ async function drawLeads() {
   const rows = await api('/admin/api/leads');
   leadsBox.replaceChildren(el('h2', {}, 'Broker leads (seekers who asked brokers to contact them)'),
     table([
-      { label: 'When', render: (r) => ago(r.created_at) },
-      { label: 'Looking for', render: (r) => `${r.ptype ? TYPE[r.ptype] : 'any'}${r.bhk ? ` · ${r.bhk === 4 ? '4+' : r.bhk} BHK` : ''} · ${r.purpose}` },
-      { label: 'Area', key: 'area' },
+      { label: 'When', m: 'end', render: (r) => ago(r.created_at) },
+      { label: 'Looking for', m: 'main', render: (r) => `${r.ptype ? TYPE[r.ptype] : 'any'}${r.bhk ? ` · ${r.bhk === 4 ? '4+' : r.bhk} BHK` : ''} · ${r.purpose}` },
+      { label: 'Area', m: 'plain', key: 'area' },
       { label: 'Budget', render: (r) => (r.budget ? price(r.budget, r.purpose) : 'any') },
       { label: 'Brokers', render: (r) => `${r.delivered} of ${r.brokers} reached` },
-      { label: 'Check-in', render: checkIn },
+      { label: 'Check-in', m: 'block', render: checkIn },
     ], rows));
 }
 
@@ -95,7 +95,7 @@ function checkIn(r) {
 
 export async function render(el_, tools) {
   root = el_;
-  status = el('select', {}, [['', 'All'], ['active', 'Live'], ['expired', 'Expired'], ['closed', 'Closed']].map(([v, l]) => el('option', { value: v }, l)));
+  status = el('select', { 'aria-label': 'Show listings' }, [['', 'All listings'], ['active', 'Live'], ['expired', 'Expired'], ['closed', 'Closed']].map(([v, l]) => el('option', { value: v }, l)));
   status.addEventListener('change', drawList);
   tools.append(status);
   listBox = el('div', { class: 'scroll' });

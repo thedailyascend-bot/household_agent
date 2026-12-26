@@ -18,10 +18,10 @@ const memberCell = (r) => who(r.name, [data.role === 'broker' ? null : r.categor
 
 function columns() {
   const base = [
-    { label: '#', render: rankCell },
-    { label: data.role === 'broker' ? 'Broker' : data.role === 'shop' ? 'Shop' : 'Worker', render: memberCell },
-    { label: 'Score', render: scoreCell },
-    { label: 'Stars', render: stars },
+    { label: '#', m: 'badge', render: rankCell },
+    { label: data.role === 'broker' ? 'Broker' : data.role === 'shop' ? 'Shop' : 'Worker', m: 'main', render: memberCell },
+    { label: 'Score', m: 'end', render: scoreCell },
+    { label: 'Stars', m: 'plain', render: stars },
   ];
   if (data.role === 'broker') return [...base,
     { label: 'Leads', render: (r) => String(r.leads), num: true },
@@ -123,10 +123,10 @@ function previewBox() {
   return el('div', { class: 'w-preview' },
     el('h3', {}, `Preview: ${moved} of ${preview.length} would change place`),
     table([
-      { label: 'New #', render: rankCell },
-      { label: 'Member', render: (r) => r.name },
+      { label: 'New #', m: 'plain', render: rankCell },
+      { label: 'Member', m: 'main', render: (r) => r.name },
       { label: 'Was #', render: (r) => String(r.oldRank) },
-      { label: 'Move', render: move },
+      { label: 'Move', m: 'end', render: move },
       { label: 'Score', render: (r) => `${r.oldScore} → ${r.score}` },
     ], preview.slice(0, 15)),
     preview.length > 15 ? el('p', { class: 'muted small' }, `Showing the top 15 of ${preview.length}.`) : null);

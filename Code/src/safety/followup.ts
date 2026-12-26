@@ -2,10 +2,12 @@
 // (went well -> stars; a problem -> what; nobody came -> no-show). Plus an always-available
 // "Report a problem" button and REPORT command, and APPEAL for members. Only the matched customer
 // can answer, once per request (first answer wins), within the time limits in rules.ts.
+import { openMatches, whichMatch, whichOptions, type Match } from './matches.js';
 import { clock } from '../clock.js';
 import { remember } from '../memory.js';
 import { praise } from '../members/praise.js';
-import { norm, registerChoice, registerCommand, registerFlow, type Ctx } from '../conversation/router.js';
+import { smallTalkOf } from '../conversation/smallTalk.js';
+import { norm, registerChoice, registerCommand, registerFlow, skippable, type Ctx } from '../conversation/router.js';
 import { getDb } from '../db/index.js';
 import type { TextKey } from '../i18n.js';
 import { send } from '../messaging/outbox.js';
@@ -30,7 +32,7 @@ registerFollowup('service', async (r) => {
   const lang = (await db.query<any>('select lang from contacts where phone = $1', [r.seeker_phone])).rows[0]?.lang ?? 'en';
   const who = await memberName(r.id);
   return send(r.seeker_phone, templateMessage('service_followup', lang, [who?.name ?? '-', who?.category ?? '-'],
-    [`fu:ok:${r.id}`, `fu:prob:${r.id}`, `fu:noshow:${r.id}`]));
+    [`fu:ok:${r.id}`, `fu:prob:${r.id}`, `fu:noshow:${r.id}`]), { unasked: true });
 });
 
 /** Claims the outcome for the matched customer, first answer only, within the answer window. */
@@ -152,7 +154,7 @@ async function appeal(ctx: Ctx): Promise<void> {
   if (a.kind === 'nothing') return ctx.reply(ctx.t('appeal_nothing'));
   if (a.kind === 'already') return ctx.reply(ctx.t('appeal_already'));
   await ctx.setState('appeal', 'note', { appealId: a.id });
-  await ctx.reply(ctx.t('appeal_filed'));
+  await ctx.reply(skippable(ctx, ctx.t('appeal_filed')));
 }
 registerChoice('appeal:start', appeal);
 registerCommand((text) => ['appeal', 'மேல்முறையீடு'].includes(norm(text)), appeal);
@@ -183,25 +185,27 @@ registerFlow('appeal', {
 // Recorded like the Went well / Yes, they had it buttons, then the stars. Plain rules; the guide may also pick it.
 const WENT_WELL = /\b(got (the |my |all (the )?)?(items?|things|stuff|it|them|everything|materials?|order|parts?)|received (the |my )?(items?|it|them|order|parts?)|(work|job|repair|fixing|it) (is |was |got )?(done|finished|completed|over|fixed)|(he|she|they) (came|finished|fixed|did it|did the work)|all good|working (fine|now|well)|fixed (it|now)|had (it|the items?)|it went well|went well)\b|kidaich|kedach|vandh?utt?aa?r|vanthutt?aa?r|mudinj|கிடைத்தது|கிடைச்சுது|முடிந்தது|முடிஞ்சுது|வந்துட்டாரு/;
 const NOT = /\b(not|never|didn'?t|did not|no|but|wasn'?t|isn'?t)\b|இல்லை|இல்ல/;
-async function latestOpenMatch(phone: string): Promise<{ id: number; module: string } | undefined> {
+/** Bookings they can still say "it went well" about. */
+const doneable = async (phone: string): Promise<Match[]> => {
   const db = await getDb();
-  return (await db.query<{ id: number; module: string }>(
-    `select id, module from requests where seeker_phone = $1 and status = 'assigned' and outcome is null and assigned_at > $2
-       and (module <> 'shop' or stock_feedback is null) order by assigned_at desc limit 1`,
-    [phone, new Date(clock.now().getTime() - RULES.answerDays * DAY)])).rows[0];
-}
+  const answered = new Set((await db.query<{ id: number }>('select id from requests where seeker_phone = $1 and stock_feedback is not null', [phone])).rows.map((x) => Number(x.id)));
+  const since = clock.now().getTime() - RULES.answerDays * DAY;
+  return (await openMatches(phone)).filter((m) => !answered.has(m.id) && new Date(m.assigned_at ?? 0).getTime() > since);
+};
 registerAction({
   name: 'went_well',
   about: 'They say their latest match went well (got the items, the work is done, the worker came and fixed it). Recorded, then they rate it.',
   rule: (t) => WENT_WELL.test(` ${t} `) && !NOT.test(t),
   order: 16,
-  plan: async (ctx) => {
-    const r = await latestOpenMatch(ctx.phone);
-    return r ? { arg: String(r.id) } : null; // done at once: it is their own news
+  plan: async (ctx, _v, picked) => {
+    if (smallTalkOf(ctx.text)) return null; // a plain "thanks" is not news that it went well (seen after "he is not coming")
+    const w = whichMatch(ctx.text, await doneable(ctx.phone), picked);
+    if (w.many) return { arg: '', question: ctx.t('which_done'), which: whichOptions(ctx, w.many) };
+    return w.one ? { arg: String(w.one.id) } : null; // done at once: it is their own news
   },
   run: async (ctx, arg) => {
-    const r = await latestOpenMatch(ctx.phone);
-    if (!r || String(r.id) !== arg) return;
+    const r = (await doneable(ctx.phone)).find((m) => String(m.id) === arg);
+    if (!r) return;
     if (r.module === 'shop') {
       const db = await getDb();
       const now = clock.now();

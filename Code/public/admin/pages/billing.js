@@ -1,12 +1,28 @@
 // Billing (PDF p7, p8): built, switched OFF. Announcing a category sends every member a notice with
-// their own figures; charging can start 30 days later, and each member is charged only 30 days after
-// THEIR notice and only once they have earned 10x the fee. Customers are never charged.
-import { api, el, fmtTime, table, tag, toast, ask, ago, detailPopup } from '../app.js';
+// their own figures; 30 days later a person can start charging, and each member is charged only 30 days
+// after THEIR notice and only once they have earned 10x the fee. Customers are never charged.
+// Announcing and starting both need the typed words and then the person's own password.
+import { api, el, fmtTime, table, tag, toast, ask, ago, detailPopup, icon } from '../app.js';
 
 const ROLE = { worker: 'Service workers', shop: 'Shops', broker: 'Property brokers', owner: 'House owners (per listing)' };
+const WHO = { worker: 'service workers', shop: 'shops', broker: 'property brokers', owner: 'house owners' };
 const MODE = { grace: ['free for now', ''], monthly: ['monthly', 'real'], wallet: ['wallet', 'real'], free_tier: ['free tier', 'pending'], blocked: ['free tier used up', 'failed'] };
 const rupees = (n) => `₹${Number(n ?? 0).toLocaleString('en-IN')}`;
 let root;
+
+/** Typed words first, then the password (asked again if it is wrong). Returns the server's answer, or undefined if cancelled. */
+async function confirmTwice(role, action, { title, body, ok }) {
+  const confirm = await ask({ title, body, typed: `${action.toUpperCase()} ${role.toUpperCase()}`, ok: 'Continue', danger: true });
+  if (!confirm) return undefined;
+  for (let error = ''; ;) {
+    const password = await ask({ title: 'Enter your password', body: `Last step: ${body}`, password: true, error, ok, danger: true });
+    if (!password) return undefined;
+    try { return await api(`/admin/api/billing/${role}/${action}`, { confirm, password }); } catch (e) {
+      if (e.status !== 403) throw e;
+      error = e.message;
+    }
+  }
+}
 
 async function draw() {
   const d = await api('/admin/api/billing');
@@ -14,23 +30,29 @@ async function draw() {
   const cats = d.categories.map((c) => el('tr', {},
     el('td', {}, el('b', {}, ROLE[c.role])),
     el('td', {}, tag(c.status ?? 'off', c.status === 'on' ? 'failed' : c.status === 'announced' ? 'pending' : '')),
-    el('td', {}, c.charging_from ? `from ${fmtTime(c.charging_from)}` : '–'),
+    el('td', { class: c.charging_from ? null : 'nil' }, c.charging_from ? `from ${fmtTime(c.charging_from)}` : '–'),
     el('td', {}, c.status === 'off'
       ? el('button', { onclick: async () => {
-        const word = await ask({ title: `Announce charging for ${ROLE[c.role].toLowerCase()}s?`,
-          body: `Every ${ROLE[c.role].toLowerCase()} member gets a WhatsApp notice now, and charging may start in ${R.NOTICE_DAYS} days. Messages cannot be taken back.`,
-          typed: `ANNOUNCE ${c.role.toUpperCase()}`, ok: 'Send notices', danger: true });
-        if (!word) return;
-        const r = await api(`/admin/api/billing/${c.role}/announce`, { confirm: word });
-        toast(`Notices: ${r.delivered} of ${r.notices} delivered. Charging can start ${fmtTime(r.chargingFrom)}.`, r.delivered === r.notices ? 'ok' : 'bad');
+        const r = await confirmTwice(c.role, 'announce', { title: `Announce charging for ${WHO[c.role]}?`, ok: 'Send notices',
+          body: `All verified ${WHO[c.role]} get a WhatsApp notice now, and charging may start in ${R.NOTICE_DAYS} days. Messages cannot be taken back.` });
+        if (!r) return;
+        toast(`Notices: ${r.delivered} of ${r.notices} delivered. You can start charging from ${fmtTime(r.chargingFrom)}.`, r.delivered === r.notices ? 'ok' : 'bad');
         draw();
       } }, 'Announce…')
-      : el('button', { onclick: async () => { if (!await ask({ title: `Switch off charging for ${ROLE[c.role].toLowerCase()}s?`, body: 'Nobody in this category is charged from now on.', ok: 'Switch off' })) return; await api(`/admin/api/billing/${c.role}/off`, {}); draw(); } }, 'Switch off'))));
+      : el('div', { class: 'row' },
+        c.status === 'announced' ? el('button', { disabled: !c.canStart, title: c.canStart ? '' : `The ${R.NOTICE_DAYS} days' notice is not over yet`, onclick: async () => {
+          const r = await confirmTwice(c.role, 'start', { title: `Start charging ${WHO[c.role]}?`, ok: 'Start charging',
+            body: `Paid plans start now for ${WHO[c.role]}. Each member pays only ${R.NOTICE_DAYS} days after their own notice, and only after earning ${R.TEN_X}x the fee.` });
+          if (!r) return;
+          toast(`Charging has started for ${WHO[c.role]}.`, 'ok');
+          draw();
+        } }, 'Start charging…') : null,
+        el('button', { onclick: async () => { if (!await ask({ title: `Switch off charging for ${WHO[c.role]}?`, body: 'Nobody in this category is charged from now on.', ok: 'Switch off' })) return; await api(`/admin/api/billing/${c.role}/off`, {}); draw(); } }, 'Switch off')))));
   root.replaceChildren(
     el('div', { class: 'card' },
       el('h2', {}, 'Master switch ', d.masterSwitch ? tag('ON · test payments only', 'failed') : tag('OFF (BILLING_ENABLED=false): nothing is ever charged', 'real')),
       el('p', { class: 'muted small' }, 'Payments use a TEST checkout until Razorpay test keys are set up; no real money moves. Customers are never charged.'),
-      el('table', {}, el('tbody', {}, cats))),
+      el('table', { class: 'cats' }, el('tbody', {}, cats))),
     el('div', { class: 'card' },
       el('h2', {}, 'Rules (values marked * are our defaults, still to confirm)'),
       el('div', { class: 'kv small' },
@@ -44,18 +66,18 @@ async function draw() {
       el('h2', {}, 'Members'),
       el('p', { class: 'small' }, `Paid in: ${rupees(d.money.paid_in)} (${d.money.payments} payments) · charged from wallets: ${rupees(d.money.wallet_charged)}`),
       table([
-        { label: 'Member', key: 'name' }, { label: 'Role', key: 'role' },
-        { label: 'Now', render: (m) => tag(...MODE[m.mode]) }, { label: 'Wallet', render: (m) => rupees(m.balance) },
+        { label: 'Member', key: 'name' }, { label: 'Role', m: 'plain', key: 'role' },
+        { label: 'Now', m: 'end', render: (m) => tag(...MODE[m.mode]) }, { label: 'Wallet', render: (m) => rupees(m.balance) },
       ], d.members)),
     el('div', { class: 'card' },
       el('h2', {}, 'Payments'),
       el('p', { class: 'muted small' }, 'Every payment link sent to a member. Click one to see its timeline: order created, failed tries, signature checked, paid.'),
       table([
         { label: 'Member', render: (p) => el('div', { class: 'who-t' }, el('b', {}, p.member ?? p.member_ref), el('small', {}, PURPOSE[p.purpose] ?? p.purpose)) },
-        { label: 'Amount', num: true, render: (p) => el('b', {}, rupees(p.amount)) },
-        { label: 'Status', render: (p) => payStatus(p) },
-        { label: 'Method', render: (p) => el('div', {}, p.method ? `${METHOD[p.method] ?? p.method}${p.method_detail ? ` · ${p.method_detail}` : ''}` : el('span', { class: 'muted' }, '–'), el('div', { class: 'muted small' }, p.provider === 'razorpay' ? 'Razorpay test mode' : 'Simulated checkout')) },
-        { label: 'When', render: (p) => el('span', { title: fmtTime(p.paid_at ?? p.created_at) }, ago(p.paid_at ?? p.created_at)) },
+        { label: 'Amount', num: true, m: 'end', render: (p) => el('b', {}, rupees(p.amount)) },
+        { label: 'Status', m: 'plain', render: (p) => payStatus(p) },
+        { label: 'Method', m: 'plain', render: (p) => el('div', {}, p.method ? `${METHOD[p.method] ?? p.method}${p.method_detail ? ` · ${p.method_detail}` : ''}` : el('span', { class: 'muted' }, '–'), el('div', { class: 'muted small' }, p.provider === 'razorpay' ? 'Razorpay test mode' : 'Simulated checkout')) },
+        { label: 'When', m: 'plain', render: (p) => el('span', { title: fmtTime(p.paid_at ?? p.created_at) }, ago(p.paid_at ?? p.created_at)) },
       ], d.payments, { onClick: (p) => openPayment(p, d.payments) })),
   );
 }
@@ -94,7 +116,7 @@ function openPayment(p, rows) {
 
 export async function render(el_, tools) {
   root = el_;
-  tools.append(el('button', { onclick: draw }, 'Refresh'));
+  tools.append(el('button', { onclick: draw }, icon('refresh'), 'Refresh'));
   await draw();
 }
 export const onLive = () => root?.isConnected && draw();

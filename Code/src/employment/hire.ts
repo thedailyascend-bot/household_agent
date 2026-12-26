@@ -8,15 +8,15 @@ import { audit } from '../audit.js';
 import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
 import { t, type Lang } from '../i18n.js';
-import { registerChoice, registerCommand, registerFlow, type Ctx } from '../conversation/router.js';
+import { registerChoice, registerCommand, registerFlow, registerSureText, type Ctx } from '../conversation/router.js';
 import { PROBE, registerAction } from '../conversation/actions.js';
 import { chooseRole } from '../flows/register.js';
 import { referableSql, type Member } from '../members/members.js';
 import { send } from '../messaging/outbox.js';
 import { templateMessage } from '../messaging/templates.js';
-import { siteBase } from '../property/links.js';
+import { siteBase } from '../website/siteBase.js';
 import { areaOf } from '../services/places.js';
-import { addRoles, clearRoles, jobRoles, MAX_ROLES, roleList, roleName, rolesOf, understandRoles, type JobRole } from './roles.js';
+import { addRoles, clearRoles, jobRoles, MAX_ROLES, readRoles, roleList, roleName, rolesOf, understandRoles, type JobRole } from './roles.js';
 
 export const PER_PAGE = 5;
 export const RADIUS_KM = 25;          // the Ambattur estate and the areas around it
@@ -378,7 +378,7 @@ registerAction({
   order: 85,
   plan: async (ctx, value) => {
     if (value === PROBE) return { arg: '' };
-    const as = /employer|company|hire|hiring|recruit/i.test(value) ? 'employer' : 'job_seeker';
+    const as = !/^\s*seeker/i.test(value) && /employer|company|hire|hiring|recruit/i.test(value) ? 'employer' : 'job_seeker';
     const m = as === 'employer' ? await employerOf(ctx.phone) : await seekerOf(ctx.phone);
     return m && m.status !== 'draft' && m.status !== 'rejected' ? null : { arg: as };
   },
@@ -387,9 +387,22 @@ registerAction({
     // the jobs they named are kept for the "which jobs" step
     if (arg === 'job_seeker') {
       const s = await seekerOf(ctx.phone);
-      const r = await understandRoles(value.replace(/^\s*seeker\s*:?/i, ''), ctx.contact.ref);
+      const named = value.replace(/^\s*seeker\s*:?/i, '').trim();
+      const r = named ? await understandRoles(named, ctx.contact.ref) : { roles: [] as JobRole[] };
       if (s && s.status === 'draft' && r.roles.length) await addRoles(Number(s.id), r.roles);
     }
   },
 });
 
+
+// "driver" typed right under the Jobs question: a kind of job, not a service for the home. Looking or hiring is asked.
+registerSureText(async (ctx) => {
+  if (ctx.state.flow || ctx.text.split(/\s+/).length > 3) return false;
+  const last = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [ctx.phone])).rows[0]?.body;
+  if (!JSON.stringify(last ?? '').includes('jobs:join:job_seeker')) return false;
+  const role = (await readRoles(ctx.text)).roles[0];
+  if (!role) return false;
+  await ctx.reply({ kind: 'buttons', text: ctx.t('jobs_which', { role: roleList([role], ctx.lang) }), buttons: [
+    { id: 'jobs:join:job_seeker', title: ctx.t('jobs_find_job') }, { id: 'jobs:join:employer', title: ctx.t('jobs_hire') }] });
+  return true;
+}, 1);

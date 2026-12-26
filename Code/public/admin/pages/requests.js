@@ -7,7 +7,7 @@ const MAX_ROUNDS = 3;
 const rounds = (n) => el('span', { class: 'rounds', title: `Round ${n} of ${MAX_ROUNDS}` }, Array.from({ length: MAX_ROUNDS }, (_, i) => el('i', { class: i < n ? 'on' : null })), el('span', {}, `${n}/${MAX_ROUNDS}`));
 /** First reply, coloured against the 5-minute goal. */
 const reply = (a, b) => { if (!a || !b) return el('span', { class: 'muted' }, '–'); const s = (new Date(b) - new Date(a)) / 1000; return el('span', { class: s <= 300 ? 'time-ok' : s <= 900 ? 'time-warn' : 'time-bad', title: 'Goal: within 5 minutes' }, dur(s)); };
-const REASON = { no_supply: 'no verified member nearby', no_response: 'nobody replied in 3 rounds', seeker_cancelled: 'customer cancelled', seeker_deleted: 'customer deleted their data' };
+const REASON = { no_supply: 'no verified member nearby', no_response: 'nobody replied in 3 rounds', no_listing: 'no listing matched', seeker_cancelled: 'customer cancelled', seeker_deleted: 'customer deleted their data' };
 const WHEN = { now: 'right now', today: 'today', flexible: 'any day' };
 const RESP = { available: ['Available', 'real'], declined: ['Not now', ''], late: ['too late', ''] };
 const sTag = (s) => tag(...(STATUS[s] ?? [s, '']));
@@ -27,12 +27,12 @@ async function drawList() {
   meta.replaceChildren(`${rows.length} ${rows.length === 1 ? 'request' : 'requests'}`, all.length ? ` · ${Math.round((fast / all.length) * 100)}% answered within 5 min (goal 60%)` : '');
   listBox.replaceChildren(rows.length ? table([
     { label: 'Request', render: (r) => el('div', { class: 'who-t' }, el('b', {}, r.category), el('small', {}, `${r.location_name ?? 'pin'} · ${WHEN[r.urgency]}`)) },
-    { label: 'Status', render: (r) => el('div', {}, sTag(r.status), r.closed_reason ? el('div', { class: 'muted small' }, REASON[r.closed_reason] ?? r.closed_reason) : null) },
-    { label: 'Rounds', render: (r) => el('div', {}, rounds(r.round), el('div', { class: 'muted small' }, `${r.alerts} asked · ${r.available} available`)) },
+    { label: 'Status', m: 'end', render: (r) => el('div', {}, sTag(r.status), r.closed_reason ? el('div', { class: 'muted small' }, REASON[r.closed_reason] ?? r.closed_reason) : null) },
+    { label: 'Rounds', m: 'plain', render: (r) => el('div', {}, rounds(r.round), el('div', { class: 'muted small' }, `${r.alerts} asked · ${r.available} available`)) },
     { label: 'First reply', render: (r) => reply(r.created_at, r.first_response_at) },
     { label: 'Matched with', render: (r) => el('div', {}, r.assigned_to ? `${r.assigned_to}${r.auto_assigned ? ' (auto)' : ''}` : el('span', { class: 'muted' }, '–'),
       r.stock_feedback ? el('div', {}, tag(...FEEDBACK[r.stock_feedback])) : null) },
-    { label: 'Created', render: (r) => el('span', { title: fmtTime(r.created_at) }, ago(r.created_at)) },
+    { label: 'Created', m: 'plain', render: (r) => el('span', { title: fmtTime(r.created_at) }, ago(r.created_at)) },
   ], rows, { onClick: (r) => open(r), selected: (r) => r.id === selected })
     : empty(tab.value ? 'Nothing in this tab' : 'No requests yet', tab.value ? 'Try the All tab.' : 'Customer requests from WhatsApp appear here as they come in.', 'requests'));
 }
@@ -82,7 +82,7 @@ async function showRequest(detailBox, id) {
         { label: 'Distance', render: (a) => (a.distance_m < 1000 ? `${a.distance_m} m` : `${(a.distance_m / 1000).toFixed(1)} km`) },
         { label: 'Score', render: (a) => Number(a.rank_score).toFixed(0) },
         { label: 'Alert', render: (a) => (a.delivery === 'sent' ? 'delivered' : tag(a.delivery, 'failed')) },
-        { label: 'Reply', render: (a) => (a.response ? el('span', {}, tag(...RESP[a.response]), ` after ${secs(a.sent_at, a.responded_at)}`) : el('span', { class: 'muted' }, 'no reply')) },
+        { label: 'Reply', m: 'end', render: (a) => (a.response ? el('span', {}, tag(...RESP[a.response]), ` after ${secs(a.sent_at, a.responded_at)}`) : el('span', { class: 'muted' }, 'no reply')) },
       ], d.alerts.filter((a) => a.round === n)))),
     el('p', { class: 'muted small' }, 'Score = customer rating 35 + reliability 30 + recency 20 + response 15, minus confirmed reports. New members start at the average for their trade. Ties go to the nearest.'),
   );
@@ -93,9 +93,9 @@ async function drawDemand() {
   demandBox.replaceChildren(el('h2', {}, 'Unanswered demand, last 90 days'),
     el('p', { class: 'muted small' }, 'Every request nobody answered. Shows which category to recruit next, and where. No personal data is kept here.'),
     table([
-      { label: 'Category', key: 'category' }, { label: 'Area', key: 'area' },
-      { label: 'Why', render: (r) => REASON[r.reason] ?? r.reason }, { label: 'Times', key: 'times' },
-      { label: 'Last', render: (r) => ago(r.last_at) },
+      { label: 'Category', key: 'category' }, { label: 'Area', m: 'plain', key: 'area' },
+      { label: 'Why', m: 'plain', render: (r) => REASON[r.reason] ?? r.reason }, { label: 'Times', m: 'end', render: (r) => el('span', {}, String(r.times), el('span', { class: 'ph' }, '×')) },
+      { label: 'Last', m: 'plain', render: (r) => ago(r.last_at) },
     ], rows));
 }
 

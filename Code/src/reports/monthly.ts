@@ -142,7 +142,7 @@ export async function sendMonthlyReports(month: string): Promise<{ sent: number;
     }
     const c = (await db.query<{ phone: string; lang: Lang }>('select m.phone, k.lang from members m join contacts k on k.phone = m.phone where m.id = $1', [s.memberId])).rows[0];
     if (!c) continue;
-    const status = await send(c.phone, templateMessage('monthly_report', c.lang, await reportLines(db, s, month, c.lang)));
+    const status = await send(c.phone, templateMessage('monthly_report', c.lang, await reportLines(db, s, month, c.lang)), { unasked: true });
     await db.query('update monthly_reports set delivery = $2 where id = $1', [claim.id, status]);
     if (status === 'sent') counts.sent++; else counts.failed++;
   }

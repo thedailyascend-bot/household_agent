@@ -1,7 +1,8 @@
 // Thanks, ok, bye, "super": a short warm reply by plain rules (no AI, no menu, never "did not understand").
 // Runs only at a free step (nothing is waiting for typed words), after the actions, so a typed "ok" still
 // answers a yes/no question the chat asked.
-import { registerDirectText } from './router.js';
+import { getDb } from '../db/index.js';
+import { registerDirectText, registerSureText } from './router.js';
 
 const TAIL = String.raw`(\s+(so much|a lot|very much|again|sir|madam|mam|maam|bro|anna|akka|ji|da|pa|team|dear))*`;
 const THANKS = new RegExp(String.raw`^((ok(ay|ey)?|k|kk|fine|super|great|good|nice|cool|sure|alright|got it|noted|sari|seri)[\s,.!]*)?(thanks?|thank\s*(you|u)|thx|tq|ty|tnx|thanku|nandri|nanri|romba nandri)${TAIL}[\s.!]*$|^(நன்றி|ரொம்ப நன்றி)[\s.!]*$`, 'i');
@@ -23,3 +24,13 @@ registerDirectText(async (ctx) => {
   await ctx.reply(ctx.t(kind === 'thanks' ? 'st_thanks' : kind === 'bye' ? 'st_bye' : 'st_ok'));
   return true;
 });
+
+// "thanks" right after "he is not coming": the two ways out stay under our answer, they may still need them.
+registerSureText(async (ctx) => {
+  const kind = smallTalkOf(ctx.text);
+  if (!kind || kind === 'bye') return false;
+  const last = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [ctx.phone])).rows[0]?.body;
+  if (last?.kind !== 'buttons' || !last.buttons?.some((b: any) => /^act:yes:change_person:/.test(b.id)) || !last.buttons.some((b: any) => /^rep:/.test(b.id))) return false;
+  await ctx.reply({ kind: 'buttons', text: ctx.t('st_still_there'), buttons: last.buttons });
+  return true;
+}, 2);

@@ -6,13 +6,17 @@
 // Feature modules add their own actions with registerAction (waitlist, duty, weekly, property alerts...).
 import { getDb } from '../db/index.js';
 import type { TextKey } from '../i18n.js';
-import { cancelOpen, createRequest, openRequestOf } from '../services/engine.js';
+import { cancelOpen, createRequest, isSettled, openRequestOf } from '../services/engine.js';
 import { oneLine, type Module, type Urgency } from '../services/understand.js';
 import { REQUESTS_PER_DAY, requestsToday } from '../ops/flood.js';
+import { NO, YES } from './typedTap.js';
 import { registerChoice, registerFlow, route, runCommand, setActionHub, startTyped, type Ctx } from './router.js';
 
-/** What would be done: arg identifies it (checked again at the tap); question = ask first, else done at once. */
-export interface Plan { arg: string; question?: string }
+/** One of several things it could be about ("Ravi Kumar", Plumber). */
+export interface Which { arg: string; title: string; about: string }
+/** What would be done: arg identifies it (checked again at the tap); question = ask first, else done at once.
+ *  which: the question is "which one?", with these to choose from. value: kept for the tap instead of their words. */
+export interface Plan { arg: string; question?: string; which?: Which[]; value?: string }
 export interface Action {
   name: string;
   /** For the AI: what it does, in one line (and what value it needs, if any). */
@@ -22,10 +26,13 @@ export interface Action {
   /** Plain words that ask for it, matched without the AI (lower-case text). */
   rule?: (text: string) => boolean;
   /** null: not possible for this person now (or the value is missing / not understood). */
-  plan(ctx: Ctx, value: string): Promise<Plan | null>;
+  /** picked: the arg of the button they tapped (or said yes to): that one, never another. */
+  plan(ctx: Ctx, value: string, picked?: string): Promise<Plan | null>;
   run(ctx: Ctx, arg: string, value: string): Promise<void>;
   /** Rules are tried in this order (lower first); default 50. */
   order?: number;
+  /** Only behind a button: not listed for the AI. */
+  hidden?: boolean;
 }
 
 const ACTIONS: Action[] = [];
@@ -40,10 +47,10 @@ export function registerAction(a: Action): void {
 export interface LastRequest {
   id: number; module: Module; category_id: number; description: string | null; urgency: Urgency; status: string;
   location_name: string | null; lat: number; lng: number; name_en: string; name_ta: string; assigned_member_id: number | null;
-  preferred_time: Date | null; preferred_label: string | null; photo: string | null;
+  preferred_time: Date | null; preferred_label: string | null; photo: string | null; assigned_at: Date | null; address_note: string | null;
 }
-const REQ_COLS = `r.id, r.module, r.category_id, r.description, r.urgency, r.status, r.location_name, r.assigned_member_id,
-  r.preferred_time, r.preferred_label, r.photo, ST_Y(r.location::geometry) as lat, ST_X(r.location::geometry) as lng, c.name_en, c.name_ta`;
+const REQ_COLS = `r.id, r.assigned_at, r.module, r.category_id, r.description, r.urgency, r.status, r.location_name, r.assigned_member_id,
+  r.preferred_time, r.preferred_label, r.photo, r.address_note, ST_Y(r.location::geometry) as lat, ST_X(r.location::geometry) as lng, c.name_en, c.name_ta`;
 export async function lastRequest(phone: string): Promise<LastRequest | undefined> {
   const db = await getDb();
   return (await db.query<LastRequest>(
@@ -77,7 +84,7 @@ export async function requestLike(ctx: Ctx, r: LastRequest, change: Partial<{ la
   const { existing } = await createRequest({
     module: r.module, seekerPhone: ctx.phone, categoryId: Number(r.category_id), description: r.description ?? '', urgency: r.urgency,
     lat: change.lat ?? Number(r.lat), lng: change.lng ?? Number(r.lng), locationName: change.locationName ?? r.location_name ?? undefined,
-    preferredMemberId: change.preferredMemberId, photo: r.photo ?? undefined,
+    preferredMemberId: change.preferredMemberId, photo: r.photo ?? undefined, addressNote: r.address_note ?? undefined,
     preferredTime: r.preferred_time && new Date(r.preferred_time) > new Date() ? new Date(r.preferred_time) : undefined,
     preferredLabel: r.preferred_time && new Date(r.preferred_time) > new Date() ? r.preferred_label ?? undefined : undefined,
   });
@@ -86,8 +93,8 @@ export async function requestLike(ctx: Ctx, r: LastRequest, change: Partial<{ la
 
 // ---------------------------------------------------------------- requests
 const AGAIN = /\b(request|ask|search|try|send|post|look|find|check|alert|message)(ing|ed|s)?\b.*\b(again|once more|one more time|another time)\b|^(again|retry|try again|repeat|resend|re-?request|re-?send|ask again|search again)\b|marupadi|marubadi|thirumba|innoru (thadava|thadavai|murai)|மறுபடி|மீண்டும்|திரும்ப/;
-const CANCEL = /\b(cancel|stop)\b.*\b(request|search|searching|looking|it|this|that|order|booking)\b|\b(do not|don'?t|no) (need|want)\b.*\b(any ?more|now|it|that)\b|ரத்து/;
-const STATUS = /\b(status|any updates?|update on|what happened|where is my|did anyone|has anyone|anyone (free|coming|available|replied)|is (someone|anyone) coming)\b|enna aachu|ennachu|என்ன ஆச்சு/;
+export const CANCEL = /\b(cancel|stop)\b.*\b(request|search|searching|looking|it|this|that|order|booking)\b|\b(do not|don'?t|no) (need|want)\b.*\b(any ?more|now|it|that)\b|ரத்து/;
+const STATUS = /\b(status|any updates?|update on|what happened|where is my|where (is|r|are) (he|she|him|they|the (plumber|electrician|carpenter|painter|mechanic|worker|person|guy))|where'?s (he|she|my|the (plumber|electrician|carpenter|painter|mechanic|worker))|when (will|is) (he|she|they|the \w+) (come|coming|reach|arriv)\w*|(he|she|they|worker|\w+) (is|are) (still )?late\b.{0,12}\bwhat (to|can i|should i|shall i)|did anyone|has anyone|anyone (free|coming|available|replied)|is (someone|anyone) coming)\b|enna aachu|ennachu|என்ன ஆச்சு/;
 
 registerAction({
   name: 'repeat_request',
@@ -105,33 +112,31 @@ registerAction({
   },
 });
 
+/** Do their words name a booking they already have, and not this open request? (safety/changePerson.ts) */
+let bookingNamed: ((ctx: Ctx, open: LastRequest) => Promise<boolean>) | undefined;
+export function setBookingNamed(f: typeof bookingNamed): void { bookingNamed = f; }
+
 registerAction({
   name: 'cancel_request',
   about: 'Cancel their open request (people nearby stop being asked).',
   rule: (t) => CANCEL.test(t),
   order: 40,
-  plan: async (ctx) => {
+  plan: async (ctx, _v, picked) => {
     const r = await openRequest(ctx.phone);
-    return r ? { arg: String(r.id), question: ctx.t('act_cancel_q', reqVars(ctx, r)) } : null;
+    if (!r) return null;
+    // "cancel the plumber" while an electrician is being looked for: they mean the booking, not this search
+    if (!picked && bookingNamed && (await bookingNamed(ctx, r))) return null;
+    return { arg: String(r.id), question: ctx.t('act_cancel_q', reqVars(ctx, r)) };
   },
   run: async (ctx, arg) => {
     const open = await openRequestOf(ctx.phone);
     if (!open || String(open.id) !== arg) return;
     await ctx.reply(ctx.t((await cancelOpen(ctx.phone)) ? 'svc_cancelled' : 'svc_nothing_to_cancel'));
+    await isSettled(ctx.phone);
   },
 });
 
-registerAction({
-  name: 'request_status',
-  about: 'Tell them where their latest request stands (still asking, someone free, matched, nobody answered, cancelled).',
-  rule: (t) => STATUS.test(t),
-  plan: async (ctx) => ((await lastRequest(ctx.phone)) ? { arg: '' } : null), // nothing asked yet: not theirs to check
-  run: async (ctx) => {
-    const r = await lastRequest(ctx.phone);
-    if (!r) return ctx.reply(ctx.t('act_st_none'));
-    await ctx.reply(ctx.t(`act_st_${r.status}` as TextKey, reqVars(ctx, r)));
-  },
-});
+export const isStatusQuestion = (t: string) => STATUS.test(t); // the answer itself: safety/status.ts
 
 // ---------------------------------------------------------------- language, menus, commands
 const TAMIL = /\b(talk|speak|reply|write|chat|message|pesu|pesunga|sollu|sollunga)\b.*\btamil\b|\btamil\s*(la|le|il|lae)\b|தமிழில்/;
@@ -181,11 +186,11 @@ for (const a of [
 
 // ---------------------------------------------------------------- who each action is for
 /** A member's own things (worker, shop, broker, house owner): offered only to members, and first. */
-const MEMBER_ACTIONS = new Set(['duty_off', 'duty_on', 'my_plan', 'wallet_balance', 'top_up', 'my_score', 'profile_photo', 'appeal', 'my_week', 'my_account', 'my_listings', 'edit_listing',
+const MEMBER_ACTIONS = new Set(['edit_profile', 'talk_to_team', 'duty_off', 'duty_on', 'my_plan', 'wallet_balance', 'top_up', 'my_score', 'profile_photo', 'appeal', 'my_week', 'my_account', 'my_listings', 'edit_listing',
   'find_employee', 'my_job_profile', 'job_looking']);
 /** Help as a customer (finding a worker, item or house; their requests): a member gets it only when they ask. */
 const CUSTOMER_ACTIONS = new Set(['repeat_request', 'cancel_request', 'request_status', 'change_search', 'property_alert', 'stop_property_alerts',
-  'complain', 'find_another', 'went_well', 'shop_stock', 'more_shops', 'notify_me', 'book_again', 'set_time', 'make_urgent', 'change_area',
+  'complain', 'change_person', 'cancel_match', 'find_another', 'went_well', 'shop_stock', 'more_shops', 'notify_me', 'book_again', 'set_time', 'make_urgent', 'change_area',
   'add_details', 'ask_shops', 'report_problem', 'find_worker', 'find_item', 'property', 'join_jobs']);
 
 // ---------------------------------------------------------------- asking and doing
@@ -193,14 +198,29 @@ const pack = (arg: string, value: string) => `${arg}|${encodeURIComponent(value.
 const unpack = (s: string) => { const i = s.indexOf('|'); return i < 0 ? { arg: s, value: '' } : { arg: s.slice(0, i), value: decodeURIComponent(s.slice(i + 1)) }; };
 
 /** Does it (or asks first). False if the action does not apply to this person now. */
-async function offer(ctx: Ctx, name: string, value = ''): Promise<boolean> {
+export async function offer(ctx: Ctx, name: string, value = ''): Promise<boolean> {
   const a = byName.get(name);
   const v = a?.needs ? value || ctx.text : '';
   const p = a && (await a.plan(ctx, v));
   if (!a || !p) return false;
-  if (!p.question) { await a.run(ctx, p.arg, v); return true; }
+  const keep = p.value ?? v;
+  if ((p.question || p.which) && ctx.state.flow === 'confirm') await ctx.clearState(); // this question takes the place of the one waiting
+  const yesId = (arg: string) => `act:yes:${a.name}:${a.needs ? pack(arg, keep) : arg}`;
+  if (p.which?.length) {
+    // WhatsApp needs different titles: the same person booked twice is "Ravi Kumar", "Ravi Kumar (2)"
+    const seen = new Map<string, number>();
+    p.which = p.which.map((w) => { const n = (seen.get(w.title) ?? 0) + 1; seen.set(w.title, n); const cut = [...w.title].slice(0, 15).join(''); return n === 1 ? w : { ...w, title: `${cut} (${n})` }; });
+    const cut = (s: string, n: number) => ([...s].length > n ? `${[...s].slice(0, n - 1).join('')}…` : s);
+    const none = { id: 'act:no', title: ctx.t('act_none') };
+    await ctx.reply(p.which.length <= 2
+      ? { kind: 'buttons', text: p.question ?? ctx.t('act_which'), buttons: [...p.which.map((w) => ({ id: yesId(w.arg), title: cut(w.title, 20) })), none] }
+      : { kind: 'list', text: p.question ?? ctx.t('act_which'), buttonLabel: ctx.t('menu_button'),
+        sections: [{ rows: [...p.which.map((w) => ({ id: yesId(w.arg), title: cut(w.title, 24), description: w.about })), none] }] });
+    return true;
+  }
+  if (!p.question) { await a.run(ctx, p.arg, keep); return true; }
   await ctx.reply({ kind: 'buttons', text: p.question, buttons: [
-    { id: `act:yes:${a.name}:${a.needs ? pack(p.arg, v) : p.arg}`, title: ctx.t('act_yes') }, { id: 'act:no', title: ctx.t('act_no') },
+    { id: yesId(p.arg), title: ctx.t('act_yes') }, { id: 'act:no', title: ctx.t('act_no') },
   ] });
   return true;
 }
@@ -208,8 +228,6 @@ async function offer(ctx: Ctx, name: string, value = ''): Promise<boolean> {
 // ---------------------------------------------------------------- asking in words: "Shall I ...?" -> "yes"
 // A question asked as plain text (no buttons), as a person would: a typed yes / no answers it. Any other
 // message drops the question and is handled as usual.
-const YES = /^(yes|yeah|yep|ya|yah|s|ok|okay|okey|sure|please|please do|yes please|do it|go ahead|fine|haan|ha|aama|aamaa|aam|sari|seri|seringa|sariya|podunga|pannunga|ஆமா|ஆம்|சரி|சரிங்க)\b[\s.!]*$/i;
-const NO = /^(no|nope|nah|not now|no thanks|no thank you|leave it|vendam|vendaam|venam|venaam|illa|illai|வேண்டாம்|இல்லை)\b[\s.!]*$/i;
 export async function askInText(ctx: Ctx, name: string, arg: string, value: string, question: string): Promise<void> {
   await ctx.setState('confirm', 'ask', { name, arg, value });
   await ctx.reply(question);
@@ -237,10 +255,11 @@ async function answerWaiting(ctx: Ctx, yes: boolean): Promise<boolean> {
   if (ctx.state.flow !== 'confirm') return false;
   const no = !yes;
   const d = ctx.state.data as { name: string; arg: string; value: string };
+  ctx.asked = ctx.state.data;
   await ctx.clearState();
   if (no) { await ctx.reply(ctx.t('act_dropped')); return true; }
   const a = byName.get(d.name);
-  const p = a && (await a.plan(ctx, d.value));
+  const p = a && (await a.plan(ctx, d.value, d.arg));
   if (!a || !p || p.arg !== d.arg) { await ctx.reply(ctx.t('act_expired')); return true; }
   await a.run(ctx, d.arg, d.value);
   return true;
@@ -261,7 +280,7 @@ setActionHub({
     const member = (await db.query("select 1 from members where phone = $1 and status in ('pending_review', 'verified', 'rejected', 'suspended') limit 1", [ctx.phone])).rows.length > 0;
     const mine: { name: string; about: string }[] = [], other: { name: string; about: string }[] = [];
     for (const a of ACTIONS) {
-      if (!member && MEMBER_ACTIONS.has(a.name)) continue;
+      if (a.hidden || (!member && MEMBER_ACTIONS.has(a.name))) continue;
       // value actions are listed when they could apply at all (the AI supplies the value)
       const p = a.needs ? await a.plan(ctx, '\u0000probe') : await a.plan(ctx, '');
       if (!p) continue;
@@ -281,10 +300,10 @@ export const PROBE = '\u0000probe';
 // "Yes, do it" / "No" on the question, and one-tap buttons on messages (the tap is the yes).
 registerChoice('act:', async (ctx, id) => {
   const [, answer, name, ...rest] = id.split(':');
-  if (answer !== 'yes') return void (await ctx.reply(ctx.t('act_dropped')));
+  if (answer !== 'yes') { if (ctx.state.flow === 'confirm') await ctx.clearState(); return void (await ctx.reply(ctx.t('act_dropped'))); }
   const a = byName.get(name ?? '');
   const { arg, value } = a?.needs ? unpack(rest.join(':')) : { arg: rest.join(':'), value: '' };
-  const p = a && (await a.plan(ctx, value));
+  const p = a && (await a.plan(ctx, value, arg));
   if (!a || !p || p.arg !== arg) return void (await ctx.reply(ctx.t('act_expired')));
   await a.run(ctx, arg, value);
 });

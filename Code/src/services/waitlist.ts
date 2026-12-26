@@ -1,6 +1,7 @@
 // "Notify me": when nobody was free, the person can ask to be told. Their need waits here for 3 days; when a
 // member of that kind is approved, or comes back on duty, near the place, it is asked again by itself and the
 // person is told. Nothing is kept after it is done or expired except the row's end state (no message text).
+import { doesSql } from '../members/members.js';
 import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
 import { t, type Lang } from '../i18n.js';
@@ -43,15 +44,15 @@ registerAction({
  * A member became free (approved, or back on duty): anyone waiting for that kind of help nearby is asked
  * again now. Returns how many requests were started.
  */
-export async function waitlistFor(memberId: number): Promise<number> {
+export async function waitlistFor(memberId: number, categoryId?: number): Promise<number> {
   const db = await getDb();
   const now = clock.now();
   const waiting = (await db.query<any>(
     `select w.*, st_y(w.location::geometry) as lat, st_x(w.location::geometry) as lng, k.lang
      from waitlist w join members m on m.id = $1 join contacts k on k.phone = w.seeker_phone
-     where w.done_at is null and w.expires_at > $2 and w.category_id = m.category_id and m.status = 'verified'
+     where w.done_at is null and w.expires_at > $2 and ${doesSql('m', 'w.category_id')} and ($4::int is null or w.category_id = $4) and m.status = 'verified'
        and m.location is not null and st_dwithin(m.location, w.location, $3) and m.phone <> w.seeker_phone
-     order by w.id`, [memberId, now, MATCH_RADIUS_KM * 1000])).rows;
+     order by w.id`, [memberId, now, MATCH_RADIUS_KM * 1000, categoryId ?? null])).rows;
   let started = 0;
   for (const w of waiting) {
     const claimed = (await db.query("update waitlist set done_at = $2, done_reason = 'asked_again' where id = $1 and done_at is null returning id", [w.id, now])).rows.length;

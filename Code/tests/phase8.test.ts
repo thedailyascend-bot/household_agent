@@ -36,6 +36,9 @@ before(async () => {
 after(async () => { await app.stop(); });
 
 const post = (p: string, body: unknown = {}) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+/** Announce or start charging the way the dashboard does: the typed words and the admin's own password. */
+const bill = async (role: string, action: 'announce' | 'start', password?: string) =>
+  post(`/admin/api/billing/${role}/${action}`, { confirm: `${action} ${role}`.toUpperCase(), password: password ?? (await import('./auth-helper.js')).testPassword });
 const get = async (p: string) => (await fetch(base + p)).json() as Promise<any>;
 const say = (phone: string, body: unknown) => post(`/sim/api/phones/${phone}/inbound`, body);
 const text = (phone: string, t: string) => say(phone, { kind: 'text', text: t });
@@ -103,15 +106,23 @@ async function payFromLastLink(phone: string) {
 
 let ravi: any, early: any;
 
-test('announcing needs the master switch and a typed confirmation; every member gets a notice with their figures', async () => {
+test('announcing needs the master switch, a typed confirmation and the password; every member gets a notice with their figures', async () => {
   ravi = await member('worker', 'Ravi Kumar', 'plumber');
   early = ravi;
   await pastJobs(ravi.id, 2);
   assert.equal((await post('/admin/api/billing/worker/announce', {})).status, 400);
   (config as any).billingEnabled = false;
-  assert.equal((await post('/admin/api/billing/worker/announce', { confirm: 'ANNOUNCE WORKER' })).status, 409);
+  assert.equal((await bill('worker', 'announce')).status, 409);
   (config as any).billingEnabled = true;
-  const r = await (await post('/admin/api/billing/worker/announce', { confirm: 'ANNOUNCE WORKER' })).json();
+  // The right words are not enough: no password or a wrong one announces nothing and tells nobody.
+  const before = (await outs(ravi.phone)).length;
+  assert.equal((await post('/admin/api/billing/worker/announce', { confirm: 'ANNOUNCE WORKER' })).status, 403);
+  assert.equal((await bill('worker', 'announce', 'not the password')).status, 403);
+  assert.equal((await q<any>("select status from billing_categories where role = 'worker'"))[0].status, 'off');
+  assert.equal((await outs(ravi.phone)).length, before);
+  assert.equal((await q("select 1 from audit_log where action = 'admin.password_check_failed'")).length, 1);
+  assert.equal((await bill('worker', 'start')).status, 409); // not announced yet
+  const r = await (await bill('worker', 'announce')).json();
   assert.equal(r.delivered, 1);
   const notice = bodyText(await lastOut(ravi.phone));
   assert.match(notice, /Notice: from .*job alerts cost ₹119 a month, or ₹15 per job/); // early-member 20% off ₹149
@@ -121,9 +132,17 @@ test('announcing needs the master switch and a typed confirmation; every member 
   assert.equal(await mode(ravi.id), 'grace'); // not before the 30 days
 });
 
-test('30 days later the category is on; members under 10x the fee still pay nothing', async () => {
+test('30 days later a person starts charging, with the password; members under 10x the fee still pay nothing', async () => {
+  const status = async () => (await q<any>("select status from billing_categories where role = 'worker'"))[0].status;
+  assert.equal((await bill('worker', 'start')).status, 409); // the 30 days are not over
   await skip(30 * 24 * 60 + 10);
-  assert.equal((await q<any>("select status from billing_categories where role = 'worker'"))[0].status, 'on');
+  assert.equal(await status(), 'announced'); // it never starts by itself
+  assert.equal((await get('/admin/api/billing')).categories.find((c: any) => c.role === 'worker').canStart, true);
+  assert.equal((await post('/admin/api/billing/worker/start', { confirm: 'START WORKER' })).status, 403);
+  assert.equal((await bill('worker', 'start', 'not the password')).status, 403);
+  assert.equal(await status(), 'announced');
+  assert.equal((await bill('worker', 'start')).status, 200);
+  assert.equal(await status(), 'on');
   assert.equal(await mode(ravi.id), 'grace'); // the 2 jobs are now older than 30 days: under 10x
   await pastJobs(ravi.id, 2); // 2 x ₹750 = ₹1,500 >= 10 x ₹149
   assert.equal(await mode(ravi.id), 'free_tier');
@@ -137,7 +156,7 @@ test('free tier: asked from round 2 (owner to confirm), 2 jobs a week, then not 
     const c = await customer(`Free ${i}`);
     const r = await ask(c);
     assert.equal(await alertFor(r.id, ravi.id), undefined); // round 1: not asked
-    assert.match(bodyText((await outs(c)).find((m) => bodyText(m).includes('Checking'))), /Checking 1 verified/);
+    assert.match(bodyText((await outs(c)).find((m) => bodyText(m).includes('We are checking'))), /checking with 1 verified/);
     await skip(3);
     const rel = await matchWith(c, r, ravi);
     assert.equal(rel.mode, 'free_tier');
@@ -234,8 +253,9 @@ test('customers are never charged; live keys are refused', async () => {
 
 test('house owners: ₹99 per listing once owner billing is on; the listing goes live when paid', async () => {
   const o = await member('owner', 'Meena Sundaram', null);
-  await post('/admin/api/billing/owner/announce', { confirm: 'ANNOUNCE OWNER' });
+  await bill('owner', 'announce');
   await skip(30 * 24 * 60 + 10);
+  assert.equal((await bill('owner', 'start')).status, 200);
   await tap(o.phone, 'menu:property');
   await tap(o.phone, 'prop:go:list');
   await tap(o.phone, 'prop:lp:rent');
@@ -265,7 +285,7 @@ test('brokers: free tier = 3 listings and no pushed leads; a wallet broker gets 
     await q("insert into lead_recipients (lead_id, member_id, delivery) values ($1, $2, 'sent')", [L.id, b.id]);
   }
   assert.ok(lead0);
-  await post('/admin/api/billing/broker/announce', { confirm: 'ANNOUNCE BROKER' });
+  await bill('broker', 'announce');
   await q("update billing_notices set delivered_at = $2 where member_id = $1", [b.id, new Date(clock.now().getTime() - 31 * 86400_000)]);
   await q("update billing_categories set status = 'on', charging_from = $1 where role = 'broker'", [clock.now()]);
   for (let i = 0; i < 4; i++) await q(`insert into lead_recipients (lead_id, member_id, delivery) select id, $1, 'sent' from leads where ref = $2 on conflict do nothing`, [b.id, `ld_${i}`]);
@@ -342,7 +362,7 @@ test('RENEW: an owner pays the listing fee again for the next 60 days', async ()
 
 test('the daily billing job: a late notice to a member who joined after the announcement, and the free shop digest', async () => {
   const shop = await member('shop', 'Digest Durai', 'hardware');
-  await post('/admin/api/billing/shop/announce', { confirm: 'ANNOUNCE SHOP' });
+  await bill('shop', 'announce');
   await q("update billing_categories set status = 'on', charging_from = $1 where role = 'shop'", [clock.now()]);
   await q("update billing_notices set delivered_at = $2 where member_id = $1", [shop.id, new Date(clock.now().getTime() - 31 * 86400_000)]);
   await pastJobs(shop.id, 12, 'hardware'); // 12 customers x ₹85 >= 10 x ₹99
@@ -397,4 +417,10 @@ test('the monthly report says what was paid; switching a category off makes it f
   const d = await get('/admin/api/billing');
   assert.equal(d.masterSwitch, true);
   assert.ok(d.money.paid_in >= 200 + 119 + 99);
+});
+
+test('five wrong passwords lock announcing and charging, even with the right one after that', async () => {
+  for (let i = 0; i < 5; i++) assert.equal((await bill('worker', 'announce', `wrong ${i}`)).status, 403);
+  assert.equal((await bill('worker', 'announce')).status, 429);
+  assert.equal((await q<any>("select status from billing_categories where role = 'worker'"))[0].status, 'off');
 });

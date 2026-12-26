@@ -83,3 +83,34 @@ test('dashboard pages are served; tunnelled requests are refused', async () => {
   assert.equal((await fetch(`${base}/admin/api/overview`, { headers: { 'cf-connecting-ip': '1.2.3.4' } })).status, 403);
   assert.equal((await fetch(`${base}/admin`, { headers: { 'cf-connecting-ip': '1.2.3.4' } })).status, 403);
 });
+
+test('the bell: who is waiting for approval, and reports that need a person or are from this week', async () => {
+  const { getDb } = await import('../src/db/index.js');
+  const { clock } = await import('../src/clock.js');
+  const db = await getDb();
+  const ago = (days: number) => new Date(clock.now().getTime() - days * 86400_000);
+  const none = await get('/admin/api/notifications');
+  assert.deepEqual([none.approvals, none.reports, none.waiting], [[], [], { approvals: 0, reports: 0, support: 0 }]);
+  const member = async (n: number, role: string, status: string, name: string, business: string | null) => {
+    await db.query("insert into contacts (phone, ref, channel, display_name, created_at) values ($1, $2, 'sim', $3, $4)", [`9140000000${n}`, `c_n${n}`, name, ago(1)]);
+    return Number((await db.query<{ id: number }>(
+      `insert into members (ref, phone, role, status, full_name, business_name, category_id, submitted_at, created_at, updated_at)
+       values ($1, $2, $3, $4, $5, $6, (select id from categories where slug = 'hardware'), $7, $7, $7) returning id`,
+      [`m_n${n}`, `9140000000${n}`, role, status, name, business, ago(n / 10)])).rows[0].id);
+  };
+  const shop = await member(1, 'shop', 'pending_review', 'Devi', 'Devi Hardware');
+  await member(2, 'worker', 'draft', 'Half Done', null);
+  const ravi = await member(3, 'worker', 'verified', 'Ravi', null);
+  const report = async (ref: string, level: string, reason: string, status: string, at: Date) => db.query(
+    `insert into reports (ref, member_id, source, level, reason, status, created_at) values ($1, $2, 'report_button', $3, $4, $5, $6)`, [ref, ravi, level, reason, status, at]);
+  await report('rp_a', 'critical', 'theft', 'open', ago(20)); // old, but still waiting for a person
+  await report('rp_b', 'minor', 'late', 'confirmed', ago(2));
+  await report('rp_c', 'minor', 'rude', 'confirmed', ago(9)); // counted, more than a week ago
+  await report('rp_d', 'major', 'other', 'dismissed', ago(1));
+  const n = await get('/admin/api/notifications');
+  assert.deepEqual(n.approvals.map((a: any) => [Number(a.id), a.role, a.name]), [[shop, 'shop', 'Devi Hardware']]);
+  assert.deepEqual(n.reports.map((r: any) => [r.reason, r.status, r.name]), [['theft', 'open', 'Ravi'], ['late', 'confirmed', 'Ravi']]);
+  assert.deepEqual(n.waiting, { approvals: 1, reports: 1, support: 0 });
+  assert.ok(!JSON.stringify(n).includes('9140000000'), 'no phone numbers in the list');
+  assert.equal((await fetch(`${base}/admin/api/notifications`, { headers: { cookie: 'hh_session=nope' } })).status, 401);
+});

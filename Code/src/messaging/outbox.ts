@@ -6,7 +6,7 @@ import { getContact, insideWindow } from './contacts.js';
 import type { Outbound } from './types.js';
 import { validateOutbound } from './validate.js';
 
-export type SendStatus = 'sent' | 'failed' | 'blocked_window';
+export type SendStatus = 'sent' | 'failed' | 'blocked_window' | 'quiet';
 export type WhatsAppSender = (phone: string, msg: Outbound) => Promise<string>; // returns Meta message id
 
 let whatsappSender: WhatsAppSender | undefined;
@@ -15,6 +15,11 @@ let whatsappSender: WhatsAppSender | undefined;
 export function setWhatsAppSender(sender: WhatsAppSender | undefined): void {
   whatsappSender = sender;
 }
+
+/** Looks at the answer to what a person just sent, before it goes out (conversation/readFirst.ts). */
+export type BeforeReply = (phone: string, msg: Outbound, aboutOther: boolean) => Promise<Outbound>;
+let beforeReply: BeforeReply | undefined;
+export function setBeforeReply(h: BeforeReply | undefined): void { beforeReply = h; }
 
 /** A template inside the window (or on the simulator) goes out free as plain buttons/text. */
 function asSessionMessage(m: Extract<Outbound, { kind: 'template' }>): Outbound {
@@ -50,12 +55,17 @@ export async function storeMessage(row: Omit<StoredMessage, 'id' | 'created_at'>
 /**
  * opts.aboutRef: the contact ref of ANOTHER person whose details this message carries (name, number, pin).
  * If that person deletes their data, the message is blanked in this chat too.
+ * opts.unasked: something we send on our own (a follow-up, a weekly note). Not sent to someone who said
+ * "stop messaging me" (messaging/quiet.ts).
  */
-export async function send(phone: string, msg: Outbound, opts: { aboutRef?: string } = {}): Promise<SendStatus> {
-  validateOutbound(msg);
+export async function send(phone: string, prepared: Outbound, opts: { aboutRef?: string; unasked?: boolean } = {}): Promise<SendStatus> {
+  validateOutbound(prepared);
   const contact = await getContact(phone);
   if (!contact) throw new Error(`Unknown contact ${phone}`);
 
+  if (opts.unasked && contact.quiet_since) return 'quiet';
+
+  const msg = beforeReply ? await beforeReply(phone, prepared, !!opts.aboutRef) : prepared;
   const inWindow = insideWindow(contact);
   const isTemplate = msg.kind === 'template';
   // Simulated phones have no Meta template approval, so templates always show as their fallback.

@@ -17,7 +17,7 @@ async function draw() {
         { label: 'Member', render: (r) => el('div', {}, el('b', {}, r.name), el('div', { class: 'muted small' }, `${ROLE[r.role]}${r.status === 'suspended' ? ' · paused' : ''}`)) },
         { label: 'Alerts / leads', render: (r) => (r.stats ? r.stats.alerts + r.stats.leads : 0) },
         { label: 'Won', render: (r) => r.stats?.won ?? 0 },
-        { label: 'Est. earnings', render: (r) => rupees(r.stats?.estimated) },
+        { label: 'Est. earnings', m: 'end', render: (r) => rupees(r.stats?.estimated) },
         { label: 'Median reply', render: (r) => (r.stats?.medianResponseSec != null ? `${r.stats.medianResponseSec} s` : '–') },
         { label: 'Finished', render: (r) => { const s = r.stats; const n = s ? s.completed + s.problems + s.noShows : 0; return n ? `${Math.round((s.completed / n) * 100)}%` : '–'; } },
         { label: 'Rating', render: (r) => (r.stats?.stars != null ? `${r.stats.stars} ★` : '–') },
@@ -28,8 +28,8 @@ async function draw() {
       el('h2', {}, `Unanswered demand, last ${d.days} days`),
       el('p', { class: 'muted small' }, 'Every search nobody answered: which category to recruit next, and where. No personal data.'),
       table([
-        { label: 'What', key: 'what' }, { label: 'Area', key: 'area' },
-        { label: 'Why', render: (r) => REASON[r.reason] ?? r.reason }, { label: 'Times', key: 'times' }, { label: 'Last', render: (r) => ago(r.last_at) },
+        { label: 'What', key: 'what' }, { label: 'Area', m: 'plain', key: 'area' },
+        { label: 'Why', m: 'plain', render: (r) => REASON[r.reason] ?? r.reason }, { label: 'Times', m: 'end', render: (r) => el('span', {}, String(r.times), el('span', { class: 'ph' }, '×')) }, { label: 'Last', m: 'plain', render: (r) => ago(r.last_at) },
       ], d.rows)),
   );
 }
@@ -38,8 +38,8 @@ export async function render(el_, tools) {
   root = el_;
   const now = new Date(window.appNow || Date.now());
   const months = Array.from({ length: 6 }, (_, i) => { const x = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 15)); return x.toISOString().slice(0, 7); });
-  month = el('select', {}, months.map((x) => el('option', { value: x }, x)));
-  days = el('select', {}, [30, 90, 365].map((x) => el('option', { value: x, selected: x === 90 ? 'selected' : null }, `${x} days`)));
+  month = el('select', { 'aria-label': 'Month' }, months.map((x) => el('option', { value: x }, x)));
+  days = el('select', { 'aria-label': 'Unanswered demand from the last' }, [30, 90, 365].map((x) => el('option', { value: x, selected: x === 90 ? 'selected' : null }, `${x} days`)));
   month.addEventListener('change', draw);
   days.addEventListener('change', draw);
   tools.append(month, days);

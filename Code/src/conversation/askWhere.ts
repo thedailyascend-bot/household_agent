@@ -16,7 +16,7 @@ export async function lastAreaOf(phone: string): Promise<Area | undefined> {
 
 /** Asks for the area. lastId: the button id that means "my last area". */
 export async function askWhere(ctx: Ctx, what: string, lastId: string): Promise<void> {
-  const text = ctx.t('ask_where_for', { what });
+  const text = ctx.said ? ctx.t('ask_where_short') : ctx.t('ask_where_for', { what });
   const last = await lastAreaOf(ctx.phone);
   if (!last) return ctx.reply({ kind: 'location_request', text });
   const title = `📍 ${last.area}`;

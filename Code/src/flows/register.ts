@@ -5,7 +5,14 @@ import { randomInt } from 'node:crypto';
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
 import { config } from '../config.js';
-import { registerFlow, type Ctx } from '../conversation/router.js';
+import { registerFlow, route, skippable, type Ctx } from '../conversation/router.js';
+import { offer, registerAction } from '../conversation/actions.js';
+import { areaNames } from '../conversation/areas.js';
+import { outsideArea } from '../services/outside.js';
+import { findPlace } from '../services/places.js';
+import { keywordUnderstander, tradeIn, tradesIn } from '../services/understand.js';
+import { startTrade } from '../members/trades.js';
+import { autoCheckFor, queueAutoCheck } from '../members/autoApprove.js';
 import type { TextKey } from '../i18n.js';
 import { normalizePhone } from '../messaging/types.js';
 import { identityProvider } from '../members/identity.js';
@@ -17,6 +24,7 @@ import { deleteMember } from '../privacy/delete.js';
 import { getDb } from '../db/index.js';
 import { blockedUntil, signal } from '../safety/reports.js';
 import { setJoinPhoto } from '../members/profilePhoto.js';
+import { cleanSkills, readYears } from '../members/card.js';
 import { addRoles, clearRoles, jobRoles, MAX_ROLES, roleList, roleName as jobRoleName, rolesOf, understandRoles, type JobRole } from '../employment/roles.js';
 import { attachCompanyDoc, docsOf, DOC_TYPES, MIN_DOCS, type DocType } from '../employment/docs.js';
 
@@ -29,7 +37,7 @@ const SHOWN: Role[] = ['worker', 'shop', 'job_seeker'];
 
 /** What each role is asked after the year of birth, before the ID check. */
 const ROLE_STEPS: Record<Role, Step[]> = {
-  worker: ['category', 'location', 'reference'],
+  worker: ['category', 'location', 'experience', 'about', 'reference'],
   shop: ['business', 'category', 'location', 'signboard'],
   broker: ['business', 'location'],
   owner: [],
@@ -77,9 +85,9 @@ async function prompt(ctx: Ctx, step: Step, hint?: TextKey): Promise<void> {
     case 'job_roles':
       return rolesPage(ctx, 0, pre);
     case 'experience':
-      return ctx.reply(pre + ctx.t('ask_experience'));
+      return ctx.reply(pre + ctx.t(d.role === 'worker' ? 'ask_experience_worker' : 'ask_experience'));
     case 'about':
-      return ctx.reply(pre + ctx.t('ask_about'));
+      return ctx.reply(skippable(ctx, pre + ctx.t(d.role === 'worker' ? 'ask_about_worker' : 'ask_about')));
     case 'company_docs':
       return docsMenu(ctx, d.memberId, pre);
     case 'signboard':
@@ -116,11 +124,15 @@ async function prompt(ctx: Ctx, step: Step, hint?: TextKey): Promise<void> {
     }
     case 'profile_photo':
       return ctx.reply(pre + ctx.t(d.role === 'shop' ? 'ask_profile_photo_shop' : 'ask_profile_photo'));
-    case 'confirm':
-      return ctx.reply({ kind: 'buttons', text: ctx.t('confirm_summary', { summary: await summary(ctx, d.memberId) }), buttons: [
+    case 'confirm': {
+      // said before they send it, and remembered: only an application that was told is ever checked by the AI
+      const ai = await autoCheckFor(d.role);
+      await ctx.setState('register', 'confirm', { ...d, aiTold: ai });
+      return ctx.reply({ kind: 'buttons', text: ctx.t('confirm_summary', { summary: await summary(ctx, d.memberId) }) + (ai ? `\n\n${ctx.t('confirm_ai')}` : ''), buttons: [
         { id: 'reg:submit', title: ctx.t('btn_submit') }, { id: 'reg:edit', title: ctx.t('btn_change') },
         { id: 'reg:restart', title: ctx.t('btn_restart') },
       ] });
+    }
     case 'edit':
       // Fix one answer and come straight back to the summary (no need to start again).
       return ctx.reply({ kind: 'list', text: ctx.t('ask_change'), buttonLabel: ctx.t('btn_choose_field'), sections: [{
@@ -129,13 +141,14 @@ async function prompt(ctx: Ctx, step: Step, hint?: TextKey): Promise<void> {
   }
 }
 
-/** The answers a member can change from the summary, in the order they were asked. */
+/** The answers a member can change from the summary, in the order they were asked. WhatsApp shows 10 rows at most,
+ *  so a worker changes "good at" with MY PROFILE instead. */
 function editable(role: Role): Array<[Step | 'id', TextKey]> {
   const label: Partial<Record<Step, TextKey>> = {
     business: 's_business', category: 's_category', location: 's_location', signboard: 's_signboard', reference: 's_reference',
     job_roles: 's_job_roles', experience: 's_experience', about: 's_about', company_docs: 's_company_docs',
   };
-  return [['name', 's_name'], ['birth_year', 's_birth'], ...ROLE_STEPS[role].map((s) => [s, label[s]!] as [Step, TextKey]),
+  return [['name', 's_name'], ['birth_year', 's_birth'], ...ROLE_STEPS[role].filter((s) => role !== 'worker' || s !== 'about').map((s) => [s, label[s]!] as [Step, TextKey]),
     ['id', 's_id'], ['selfie', 's_selfie'], ...(SHOWN.includes(role) ? [['profile_photo', 's_profile_photo'] as [Step, TextKey]] : [])];
 }
 
@@ -150,7 +163,7 @@ async function summary(ctx: Ctx, memberId: number): Promise<string> {
   return [
     line('s_role', roleName(ctx, m.role)), line('s_name', m.full_name), line('s_birth', m.birth_year),
     line('s_business', m.business_name ?? (m.role === 'broker' ? ctx.t('s_own') : '')), line('s_category', cats ? (ctx.lang === 'ta' ? cats.name_ta : cats.name_en) : ''),
-    line('s_job_roles', jobs), m.role === 'job_seeker' ? line('s_experience', ctx.t('exp_years', { n: m.experience_years ?? 0 })) : '',
+    line('s_job_roles', jobs), m.role === 'job_seeker' || (m.role === 'worker' && m.experience_years != null) ? line('s_experience', ctx.t('exp_years', { n: m.experience_years ?? 0 })) : '',
     line('s_about', m.about), line('s_company_docs', docs),
     ROLE_STEPS[m.role].includes('location') ? line('s_location', ctx.t('s_shared')) : '',
     line('s_reference', ref), line('s_id', idCheck), line('s_selfie', ctx.t('s_received')),
@@ -170,6 +183,14 @@ const choiceId = (ctx: Ctx) => (ctx.inbound.kind === 'choice' ? ctx.inbound.id :
 export async function chooseRole(ctx: Ctx, role: Role): Promise<void> {
   const existing = await getMemberFor(ctx.phone, role);
   const done = (key: TextKey) => ctx.clearState().then(() => ctx.reply(ctx.t(key, { role: roleName(ctx, role), badge: BADGE })));
+  if (existing?.status === 'verified' && role === 'worker') { // one more kind of work is added to the same profile
+    const named = tradesIn(ctx.inbound.kind === 'text' ? ctx.inbound.text : '');
+    const own = (await categories('service')).find((c) => c.id === existing.category_id)?.slug, other = named.find((s) => s !== own);
+    if (other) return startTrade(ctx, other);
+    await ctx.clearState();
+    return ctx.reply({ kind: 'buttons', text: `${ctx.t('reg_verified', { role: roleName(ctx, role), badge: BADGE })}\n\n${ctx.t('trd_offer')}`,
+      buttons: [{ id: `prof:work:${existing.id}`, title: ctx.t('trd_row') }, { id: 'nav:menu', title: ctx.t('btn_menu') }] });
+  }
   if (existing?.status === 'verified') return done('reg_verified');
   if (existing?.status === 'pending_review') return done('reg_pending');
   if (existing?.status === 'suspended') return done('reg_suspended');
@@ -184,6 +205,28 @@ export async function chooseRole(ctx: Ctx, role: Role): Promise<void> {
   await prompt(ctx, 'name');
 }
 
+/** "worker", "i do plumbing", "I have a shop", "job" */
+function roleIn(text: string): Role | '' {
+  if (!text) return '';
+  const by: Array<[Role, RegExp]> = [['employer', /\b(company|employer|hire|staff|factory)\b|நிறுவன/i], ['job_seeker', /\b(job|jobs|seeker|vacancy)\b|வேலை தேடு/i], ['broker', /\b(broker|agent|real ?estate)\b|தரகர்|புரோக்கர்/i],
+    ['owner', /\b(house ?owner|owner|landlord|my (house|flat|property))\b|உரிமையாளர்/i], ['shop', /\b(shop|store|kadai|medicals?|hardware)\b|கடை/i], ['worker', /\b(worker|technician|mechanic|labou?r)\b|வேலையாள்|தொழிலாளி/i]];
+  return by.find(([, re]) => re.test(text))?.[0] ?? (tradeIn(text) ? 'worker' : '');
+}
+
+registerAction({
+  name: 'leave_join', about: 'Stop joining and do the thing they just asked for.', needs: 'text', hidden: true,
+  plan: async (ctx, value) => {
+    const u = await keywordUnderstander.understand(value);
+    if (!u || 'ambiguous' in u || 'property' in u) return null;
+    const c = [...(await categories('service')), ...(await categories('shop'))].find((x) => x.slug === u.categorySlug);
+    return c ? { arg: '', question: ctx.t('leave_join_q', { what: ctx.lang === 'ta' ? c.name_ta : c.name_en }) } : null;
+  },
+  run: async (ctx, _arg, value) => {
+    await ctx.clearState();
+    await route({ phone: ctx.phone, channel: 'sim', kind: 'text', text: value });
+  },
+});
+
 async function handle(ctx: Ctx): Promise<void> {
   const step = ctx.state.step as Step;
   const d = ctx.state.data as { memberId: number; role: Role };
@@ -196,21 +239,26 @@ async function handle(ctx: Ctx): Promise<void> {
   };
 
   if (step === 'role') {
-    const role = id.replace('reg:role:', '') as Role;
+    const role = (id.replace('reg:role:', '') || roleIn(text)) as Role;
     return ROLES.includes(role) ? chooseRole(ctx, role) : prompt(ctx, 'role');
   }
   // Someone may come back after the draft was cleaned up.
   if (!d.memberId || !(await getMember(d.memberId))) return go(ctx, 'role');
 
+  // a need typed in the middle of joining ("actually I need a plumber in Padi") is not a name or a year
+  if (text && ['name', 'birth_year', 'location', 'experience'].includes(step) && text.split(/\s+/).length >= 3 && /\b(need|want|venum|vendum|send|broken|leak\w*|not working|repair)\b|வேண்டும்|வேணும்/i.test(text)
+    && (await keywordUnderstander.understand(text)) && (await offer(ctx, 'leave_join', text))) return;
+
   switch (step) {
     case 'name':
-      if (!/^[\p{L}\p{M} .'-]{2,60}$/u.test(text) || !/\p{L}/u.test(text)) return go(ctx, 'name', 'ask_name_again');
+      if (text.split(/\s+/).length > 6 || !/^[\p{L}\p{M} .'-]{2,60}$/u.test(text) || !/\p{L}/u.test(text)) return go(ctx, 'name', 'ask_name_again');
       await updateMember(d.memberId, { full_name: text.replace(/\s+/g, ' ') });
       return advance('name');
 
     case 'birth_year': {
-      const year = Number(text);
-      if (!/^\d{4}$/.test(text) || year < 1920 || year > istYear()) return go(ctx, 'birth_year', 'bad_birth_year');
+      const typed = text.match(/(?:^|\D)((?:19|20)\d{2})(?!\d)/)?.[1] ?? ''; // "1990", "born in 1990", "12/05/1990"
+      const year = Number(typed);
+      if (!typed || year < 1920 || year > istYear()) return go(ctx, 'birth_year', 'bad_birth_year');
       if (istYear() - year < MIN_AGE) {
         const m = await getMember(d.memberId);
         await audit({ actor: 'system', action: 'registration.under_18_blocked', subjectRef: m?.ref, data: { role: d.role } });
@@ -230,9 +278,12 @@ async function handle(ctx: Ctx): Promise<void> {
       return advance('business');
 
     case 'category': {
-      const catId = Number(id.replace('reg:cat:', ''));
       const cats = await categories(d.role === 'shop' ? 'shop' : 'service');
-      if (!cats.some((c) => c.id === catId)) return go(ctx, 'category');
+      // "plumbing work", "electrical shop"
+      const said = text ? await keywordUnderstander.understand(text, d.role === 'shop' ? 'shop' : 'service') : null;
+      const slug = text ? (d.role === 'shop' ? undefined : tradeIn(text)) ?? (said && 'categorySlug' in said ? said.categorySlug : undefined) ?? cats.find((c) => text.toLowerCase().includes(c.slug))?.slug : undefined;
+      const catId = slug ? cats.find((c) => c.slug === slug)?.id : Number(id.replace('reg:cat:', ''));
+      if (!catId || !cats.some((c) => c.id === catId)) return go(ctx, 'category');
       await updateMember(d.memberId, { category_id: catId });
       return advance('category');
     }
@@ -255,15 +306,16 @@ async function handle(ctx: Ctx): Promise<void> {
     }
 
     case 'experience': {
-      const n = Number(text.replace(/\s*(years?|yrs?|varusham|வருடம்|ஆண்டு)\.?$/i, ''));
-      if (!/^\d{1,2}/.test(text) || !Number.isInteger(n) || n < 0 || n > 50) return go(ctx, 'experience', 'bad_experience');
+      const n = readYears(text);
+      if (n === undefined) return go(ctx, 'experience', 'bad_experience');
       await updateMember(d.memberId, { experience_years: n });
       return advance('experience');
     }
 
     case 'about':
       if (!text) return go(ctx, 'about');
-      await updateMember(d.memberId, { about: text === '-' ? null : text.replace(/\s+/g, ' ').slice(0, 200) });
+      if (d.role === 'worker' && text !== '-' && !cleanSkills(text)) return go(ctx, 'about', 'bad_about'); // customers read this line
+      await updateMember(d.memberId, { about: text === '-' ? null : d.role === 'worker' ? cleanSkills(text) : text.replace(/\s+/g, ' ').slice(0, 200) });
       return advance('about');
 
     case 'company_docs': {
@@ -290,6 +342,13 @@ async function handle(ctx: Ctx): Promise<void> {
     }
 
     case 'location':
+      if (text) { // the area in words is enough: its centre is used until they share a pin
+        const p = findPlace(text), out = p ? undefined : outsideArea(text);
+        if (out) return ctx.reply(ctx.t('area_out', { name: out, areas: areaNames() }));
+        if (!p) return go(ctx, 'location', 'need_area');
+        await setMemberLocation(d.memberId, p.lat, p.lng, p.name);
+        return advance('location');
+      }
       if (ctx.inbound.kind !== 'location') return go(ctx, 'location', 'need_location');
       await setMemberLocation(d.memberId, ctx.inbound.lat, ctx.inbound.lng, ctx.inbound.name ?? ctx.inbound.address);
       return advance('location');
@@ -318,12 +377,12 @@ async function handle(ctx: Ctx): Promise<void> {
     }
 
     case 'id_method':
-      if (id === 'reg:id:photo') return go(ctx, 'id_type');
-      if (id === 'reg:id:digilocker') return go(ctx, 'digilocker');
+      if (id === 'reg:id:photo' || /\bphoto\b|படம்|புகைப்பட/i.test(text)) return go(ctx, 'id_type');
+      if (id === 'reg:id:digilocker' || /digi ?lock/i.test(text)) return go(ctx, 'digilocker');
       return go(ctx, 'id_method');
 
     case 'id_type': {
-      const doc = id.replace('reg:idt:', '');
+      const doc = id.replace('reg:idt:', '') || (/a+dh?a+r|ஆதார்/i.test(text) ? 'aadhaar_masked' : /\bpan\b|பான்/i.test(text) ? 'pan' : /voter|வாக்காளர்/i.test(text) ? 'voter_id' : /licen[cs]e|driving|உரிம/i.test(text) ? 'driving_licence' : /passport|பாஸ்போர்ட்/i.test(text) ? 'passport' : '');
       if (!(ID_TYPES as readonly string[]).includes(doc)) return go(ctx, 'id_type');
       await updateMember(d.memberId, { id_method: 'manual', id_doc_type: doc, id_name: null, id_provider_ref: null, name_match: null });
       return go(ctx, 'id_photo');
@@ -354,7 +413,7 @@ async function handle(ctx: Ctx): Promise<void> {
     case 'selfie': {
       const n = (await getMember(d.memberId))?.liveness_code ?? 2;
       if (id === 'reg:sf:tips') return ctx.reply(ctx.t('selfie_tips', { n }));
-      if (id === 'reg:sf:why') return ctx.reply(ctx.t('selfie_why', { days: RETENTION.idPhotosAfterDecisionDays }));
+      if (id === 'reg:sf:why') return ctx.reply(ctx.t((await autoCheckFor(d.role)) ? 'selfie_why_ai' : 'selfie_why', { days: RETENTION.idPhotosAfterDecisionDays }));
       if (ctx.inbound.kind !== 'image') return go(ctx, 'selfie', 'need_photo');
       await attachPhoto(d.memberId, ctx.phone, 'selfie', ctx.inbound.file);
       // a new selfie after changing the ID goes back to the summary if the photo is already there
@@ -383,12 +442,14 @@ async function handle(ctx: Ctx): Promise<void> {
     case 'confirm': {
       if (id === 'reg:restart') return go(ctx, 'role');
       if (id === 'reg:edit') return go(ctx, 'edit');
-      if (id !== 'reg:submit') return go(ctx, 'confirm');
+      const person = (d as any).aiTold === true && /^\W*(person|human|aal|நபர்|மனிதர்)\W*$/i.test(text); // only a person checks it
+      if (id !== 'reg:submit' && !person) return go(ctx, 'confirm');
       const m = (await getMember(d.memberId))!;
       if (SHOWN.includes(m.role) && !m.profile_photo) return go(ctx, 'profile_photo');
       if (m.role === 'job_seeker' && !(await rolesOf(d.memberId)).length) return go(ctx, 'job_roles');
       if (m.role === 'employer' && (await docsOf(d.memberId)).length < MIN_DOCS) return go(ctx, 'company_docs');
-      await updateMember(d.memberId, { status: 'pending_review', submitted_at: clock.now() });
+      const ai = !person && (d as any).aiTold === true && (await autoCheckFor(m.role));
+      await updateMember(d.memberId, { status: 'pending_review', submitted_at: clock.now(), ai_check_ok: ai });
       await audit({ actor: ctx.contact.ref, action: 'member.submitted', subjectRef: m.ref, data: { role: m.role, idMethod: m.id_method } });
       // Silent signal (PDF p4): one number under two identities, or one identity under two numbers.
       const db = await getDb();
@@ -399,7 +460,9 @@ async function handle(ctx: Ctx): Promise<void> {
         [m.id, m.phone, m.full_name ?? '', m.birth_year ?? 0])).rows[0];
       if (clash) await signal('two_identities', Number(m.id), { other: Number(clash.id) });
       await ctx.clearState();
-      return ctx.reply(ctx.t(m.role === 'employer' ? 'submitted_employer' : 'submitted'));
+      await ctx.reply(ctx.t(m.role === 'employer' ? 'submitted_employer' : ai ? 'submitted_ai' : 'submitted'));
+      if (ai) await queueAutoCheck(Number(m.id));
+      return;
     }
   }
 }
@@ -427,6 +490,12 @@ async function docsMenu(ctx: Ctx, memberId: number, pre = ''): Promise<void> {
 async function toSelfie(ctx: Ctx, memberId: number): Promise<void> {
   await updateMember(memberId, { liveness_code: randomInt(1, 6) });
   return go(ctx, 'selfie');
+}
+
+/** Back to one photo of an application that was already sent (members/autoApprove.ts). */
+export async function resumeAt(ctx: Ctx, what: 'id_photo' | 'selfie' | 'signboard' | 'profile_photo', data: { memberId: number; role: Role }): Promise<void> {
+  await ctx.setState('register', what, data);
+  return what === 'selfie' ? toSelfie(ctx, data.memberId) : prompt(ctx, what);
 }
 
 registerFlow('register', {

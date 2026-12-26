@@ -14,6 +14,8 @@ import { statsAdminRouter } from './admin/stats.js';
 import { aiAdminRouter } from './admin/ai.js';
 import { opsAdminRouter } from './admin/ops.js';
 import { safetyAdminRouter } from './admin/safety.js';
+import { notificationsAdminRouter } from './admin/notifications.js';
+import { supportAdminRouter } from './admin/support.js';
 import { authRouter, requireAdmin } from './admin/auth.js';
 import { ensureRetentionScheduled } from './privacy/retention.js';
 import { ensureMonthlyScheduled } from './reports/monthly.js';
@@ -31,7 +33,7 @@ import { webhookRouter } from './channels/whatsapp/webhook.js';
 import { websiteRouter } from './website/pages.js';
 import { housePagesRouter } from './website/house.js';
 import { profilePagesRouter } from './website/profile.js';
-import { setLocalLinkBase } from './property/links.js';
+import { setLocalLinkBase } from './website/siteBase.js';
 import { sendWhatsApp, whatsappConfigured } from './channels/whatsapp/client.js';
 import { simRouter } from './channels/sim/routes.js';
 import { loadClock } from './clock.js';
@@ -83,6 +85,8 @@ function mountAdminRoutes(app: Express): void {
   app.use(aiAdminRouter());
   app.use(opsAdminRouter());
   app.use(safetyAdminRouter());
+  app.use(notificationsAdminRouter());
+  app.use(supportAdminRouter());
   app.use(reportsAdminRouter());
   app.use(billingAdminRouter());
   app.use(paymentsRouter()); // TEST checkout: local port only, never tunnelled
@@ -212,7 +216,7 @@ export async function startServer(opts: { port?: number; webhookPort?: number; w
   if (opts.worker !== false) { startWorker(); startRazorpayPoller(); }
   const local = await listen(createLocalApp(), opts.port ?? config.port);
   const webhook = await listen(createWebhookApp(), opts.webhookPort ?? config.webhookPort);
-  setLocalLinkBase(`http://localhost:${(webhook.address() as { port: number }).port}`); // house links, when PUBLIC_SITE_URL is not set
+  setLocalLinkBase(`http://localhost:${(webhook.address() as { port: number }).port}`); // house and policy links, when PUBLIC_SITE_URL is not set
   return {
     local, webhook,
     stop: async () => {

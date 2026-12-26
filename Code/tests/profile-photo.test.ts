@@ -70,7 +70,7 @@ test('PHOTO: a member sends their photo; customers see it on the "available" car
   assert.ok(alert, 'the worker was alerted');
   await tap(w.phone, `job:avail:${alert.id}`);
   const card = await lastOut(c);
-  assert.match(card.text, /Dinesh is available/);
+  assert.match(card.text, /Dinesh, your [\w ]+, is free/);
   assert.equal(card.headerImage, file);
 
   // not a member: no photo step
@@ -99,7 +99,9 @@ test('no photo yet: tapping Available asks for one (once in 3 days); the next ca
     return c;
   };
   const c1 = await ask('Priya');
-  const thanks = await lastOut(phone);
+  // the photo reminder, then "when can you reach?"
+  const [reach, thanks] = (await q<any>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 2", [phone])).map((r) => r.body);
+  assert.match(reach.text, /When can you reach/);
   assert.match(thanks.text, /customer is choosing[\s\S]*you have no photo yet/);
   assert.deepEqual(thanks.buttons.map((b: any) => b.id), ['pp:start']);
   assert.equal((await lastOut(c1)).headerImage, undefined, 'no photo to show yet');
@@ -113,6 +115,6 @@ test('no photo yet: tapping Available asks for one (once in 3 days); the next ca
   assert.match((await lastOut(phone)).text, /Customers will see this photo/);
   const c3 = await ask('Meena');
   const card = await lastOut(c3);
-  assert.match(card.text, /Ravi Kumar is available/);
+  assert.match(card.text, /Ravi Kumar, your [\w ]+, is free/);
   assert.ok(card.headerImage, 'the card now shows the photo');
 });

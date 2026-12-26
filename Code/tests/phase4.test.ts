@@ -94,7 +94,7 @@ test('item request: 3 verified shops asked "in stock?"; the card shows the SHOP 
   assert.equal(r.urgency, 'now');
   const a = await alertsOf(r.id);
   assert.deepEqual(a.map((x) => x.business_name).sort(), ['Kavi Hardwares', 'Murugan Traders', 'Sri Balaji Hardware']);
-  assert.match(bodyText(await lastOut(anitha)), /Checking 3 verified shops near you for: 2 metre PVC pipe/);
+  assert.match(bodyText(await lastOut(anitha)), /checking with 3 verified shops near you for: 2 metre PVC pipe/);
   const alert = await lastOut(balaji.phone);
   assert.match(bodyText(alert), /Do you have this in stock/);
   assert.deepEqual(alert.body.buttons.map((b: any) => b.title), ['Available', 'Not in stock']);

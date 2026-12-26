@@ -24,12 +24,12 @@ async function draw(more = false) {
   root.replaceChildren(
     el('p', { class: 'muted small' }, 'The legal record: every consent, decision, report and admin action, with time and reason. It is kept when a person deletes their data, and never holds phone numbers or message text.'),
     el('div', { class: 'scroll' }, table([
-      { label: 'When (app time)', render: (r) => fmtTime(r.at) },
-      { label: 'Who', render: (r) => who(r.actor) },
-      { label: 'Action', render: (r) => { const [, cls, kind] = kindOf(r.action); return el('div', { class: 'act' }, el('span', { class: `act-dot ${cls}`, title: kind, 'aria-label': kind }), el('b', {}, r.action.replace(/^admin\./, '').replace(/[._]/g, ' ')), el('small', {}, r.action)); } },
+      { label: 'When (app time)', m: 'end', render: (r) => fmtTime(r.at) },
+      { label: 'Who', m: 'plain', render: (r) => who(r.actor) },
+      { label: 'Action', m: 'main', render: (r) => { const [, cls, kind] = kindOf(r.action); return el('div', { class: 'act' }, el('span', { class: `act-dot ${cls}`, title: kind, 'aria-label': kind }), el('b', {}, r.action.replace(/^admin\./, '').replace(/[._]/g, ' ')), el('small', {}, r.action)); } },
       { label: 'About', render: (r) => (r.subject_ref ? el('code', { class: 'ref' }, r.subject_ref) : '') },
       { label: 'Reason', render: (r) => r.reason ?? '' },
-      { label: 'Details', render: (r) => (Object.keys(r.data ?? {}).length ? el('div', { class: 'kv-chips' }, pretty(r.data)) : '') },
+      { label: 'Details', m: 'plain', render: (r) => (Object.keys(r.data ?? {}).length ? el('div', { class: 'kv-chips' }, pretty(r.data)) : '') },
     ], rows)),
     page.length === 100 ? el('p', {}, el('button', { onclick: () => draw(true) }, 'Load older')) : '',
   );

@@ -3,7 +3,7 @@
 // server mid-journey with timers pending, like a power cut during the demo.
 //   worker registers in chat -> admin approves -> customer agrees to consent v5 -> asks for a plumber
 //   -> RESTART -> worker "Available" -> customer picks -> 24 h follow-up -> 5 stars
-//   -> second request auto-assigned -> billing announced -> 30 days -> category on, worker under 10x pays nothing
+//   -> second request auto-assigned -> billing announced -> 30 days -> charging started, worker under 10x pays nothing
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -23,7 +23,8 @@ import { after, before, test } from 'node:test';
 const { startServer } = await import('../src/server.js');
 const { getDb } = await import('../src/db/index.js');
 const { cancelJobs } = await import('../src/jobs/queue.js');
-const { signInForTests } = await import('./auth-helper.js');
+const authHelper = await import('./auth-helper.js');
+const { signInForTests } = authHelper;
 
 let app: Awaited<ReturnType<typeof startServer>>;
 let base = '';
@@ -65,6 +66,7 @@ test('1. a worker registers in the chat and an admin approves them on the dashbo
   const plumber = (await q<any>("select id from categories where slug = 'plumber'"))[0].id;
   await tap(worker, `reg:cat:${plumber}`);
   await say(worker, { kind: 'location', lat: 13.1143, lng: 80.1548, name: 'Ambattur OT' });
+  await text(worker, '6'); await text(worker, 'pipe leaks');
   await text(worker, 'Suresh 98765 43210');
   await tap(worker, 'reg:id:photo');
   await tap(worker, 'reg:idt:aadhaar_masked');
@@ -87,7 +89,7 @@ test('2. a customer picks English, gets the short v5 notice with its buttons, ag
   const first = await outs(anitha);
   assert.equal(first.length, 2);
   assert.deepEqual(first[0].body.buttons.map((b: any) => b.id), ['consent:lang:en', 'consent:lang:ta']);
-  assert.match(first[1].body.text, /before we start[\s\S]*18 or older and accept this\./); // no website address set here, so no link
+  assert.match(first[1].body.text, /before we start[\s\S]*Privacy policy and terms: http:\/\/localhost:\d+\/privacy\n[\s\S]*18 or older and accept them, tap I agree\./); // no website address set: the simulator links to this computer's page
   assert.deepEqual(first[1].body.buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en']);
   await tap(anitha, 'consent:yes:en');
   assert.equal((await q<any>('select consent_version from contacts where phone = $1', [anitha]))[0].consent_version, '2026-12-v5');
@@ -140,11 +142,12 @@ test('5. a second customer does not choose: auto-assigned after 3 minutes', asyn
   assert.deepEqual([done.status, done.auto_assigned], ['assigned', true]);
 });
 
-test('6. billing: announce with 30 days notice; after 30 days the category is on and an under-10x worker pays nothing', async () => {
-  const res = await (await post('/admin/api/billing/worker/announce', { confirm: 'ANNOUNCE WORKER' })).json();
+test('6. billing: announce with 30 days notice; after 30 days a person starts it and an under-10x worker pays nothing', async () => {
+  const res = await (await post('/admin/api/billing/worker/announce', { confirm: 'ANNOUNCE WORKER', password: authHelper.testPassword })).json();
   assert.equal(res.delivered, 1);
   assert.match(await lastText(worker), /Notice: from/);
   await skip(30 * 24 * 60 + 10);
+  assert.equal((await post('/admin/api/billing/worker/start', { confirm: 'START WORKER', password: authHelper.testPassword })).status, 200);
   const b = await get('/admin/api/billing');
   assert.equal(b.categories.find((c: any) => c.role === 'worker').status, 'on');
   const me = b.members.find((m: any) => m.name === 'Ravi Kumar');

@@ -79,6 +79,9 @@ export async function retentionSweep(now = clock.now()): Promise<Record<string, 
   counts.oldMessages = (await db.query('delete from messages where created_at < $1 returning id', [ago(RETENTION.messagesDays)])).rows.length;
   unlinkAll(uploadsDir(), oldImages.map((r) => r.file));
 
+  // 4b. Support chats with no message for that long.
+  counts.oldSupportChats = (await db.query('delete from support_chats where last_at < $1 returning id', [ago(RETENTION.messagesDays)])).rows.length;
+
   // 5. People inactive for a year: deleted entirely.
   const inactive = (await db.query<{ phone: string }>(
     // Not a member with money in their wallet ("the balance never expires", PDF p8): a person decides those.

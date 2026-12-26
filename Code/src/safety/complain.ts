@@ -1,17 +1,18 @@
 // A customer says in their own words what went wrong with the person they were matched with ("he did not
-// come", "not picking the phone", "charged double"). No lists and no "which one?": the match is their latest
-// one not yet answered for, the reason is read from the words (plain rules first; otherwise the one capped AI
-// call that already runs names it). It is recorded exactly as the Report button would, the customer hears
-// sorry in plain words, and is asked, in text, whether to find someone else ("yes" starts it).
+// come", "not picking the phone", "charged double"). The person is the one named by name or trade (asked when it
+// is not clear: safety/matches.ts), and the reason is read from the words. A complaint can cost someone their work,
+// so it is always asked first, with their name: "Shall I record that Ravi did not come?". On yes it is recorded
+// exactly as the Report button would, and the customer is asked whether to find someone else ("yes" starts it).
 import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
 import type { TextKey } from '../i18n.js';
-import { askInText, PROBE, registerAction, requestById, requestLike, reqVars, type LastRequest } from '../conversation/actions.js';
+import { registerSureText } from '../conversation/router.js';
+import { askInText, offer, PROBE, registerAction, requestById, requestLike, reqVars } from '../conversation/actions.js';
 import { openRequestOf } from '../services/engine.js';
+import { raiseTeamAlert } from '../ops/teamAlerts.js';
+import { complaintMatches, named, openMatches, whichMatch, whichOptions } from './matches.js';
 import { fileReport, signal } from './reports.js';
 import { REASONS, RULES } from './rules.js';
-
-const DAY = 86400_000;
 
 /** Reasons read from words, most serious first (a theft also "did not finish" is a theft). */
 const WORDS: Array<[string, RegExp]> = [
@@ -20,61 +21,69 @@ const WORDS: Array<[string, RegExp]> = [
   ['fraud', /\b(fraud|cheat\w*|scam\w*|fake)\b|ஏமாற்/],
   ['advance_payment', /\b(advance|paid (him |her |them )?(in )?advance|asked (for )?(money|payment) (first|before))\b|முன்பணம்/],
   ['no_show', /\b(not|never|didn'?t|did not|doesn'?t|does not|hasn'?t|has not|haven'?t|won'?t|no)\b.{0,30}\b(come|came|coming|turn(ed)? up|show(ed)? up|arrive\w*|contact\w*|call(ed|ing)?|respond\w*|repl(y|ied|ying)|pick\w*|answer\w*|attend\w*|atting|atend\w*)\b|\bnot lift\w* (the )?(phone|call)|\b(no show|no-show|not reachable|unreachable|switched off|phone (is )?off|not picking|nobody came|no one came)\b|varala|varalai|varavillai|edukkala|edukala|வரவில்லை|வரல|எடுக்கவில்லை|எடுக்கல/],
-  ['overcharged', /\b(over ?charg\w*|too (much|costly|expensive)|charged? (me )?(more|extra|double|too)|extra (money|charge)|more money|asked (for )?(more|extra|double))\b|அதிக (கட்டணம்|பணம்)/],
+  ['overcharged', /\b(over ?charg\w*|too (much|costly|expensive)|charged? (me )?(more|extra|double|too)|extra (money|charge)|(asked|asking|took|charged|wants?|demand\w*) (me )?(for )?(rs\.? ?)?\d+ (rs |rupees )?(extra|more)|more money|asked (for )?(more|extra|double))\b|அதிக (கட்டணம்|பணம்)/],
   ['unfinished', /\b(not (finish|complet)\w*|didn'?t (finish|complete)|half (done|work|finished)|incomplete|left (the )?(work|job|it) (half|incomplete|unfinished))\b|முடிக்கவில்லை|முடிக்கல/],
   ['late', /\b(late|kept (me )?waiting|very slow|hours late)\b|லேட்|தாமதம்/],
   ['rude', /\b(rude|shout\w*|scold\w*|abus\w*|disrespect\w*|bad behaviou?r|misbehav\w*|arrogant)\b|மரியாதை/],
   ['untidy', /\b(mess(ed|y)?|dirty|untidy|didn'?t clean|not clean\w*)\b|அசுத்தம்/],
 ];
 export function reasonFrom(text: string): string | undefined {
-  const t = ` ${text.toLowerCase()} `;
+  const t = ` ${text.toLowerCase().replace(/’/g, "'")} `
+    // praise with a "not" in it is not a complaint: "he was not rude", "never late", "did not ask extra money"
+    .replace(NOT_BAD, ' ').replace(/\bno (problems?|issues?|complaints?|need)( at all)?( with (him|her|them))?\b/g, ' ');
   return WORDS.find(([, re]) => re.test(t))?.[0];
 }
-const ABOUT_PERSON = /\b(he|she|they|him|her|them|his|nobody|no one|anyone|someone|phone|call|calls|avar|avaru|avan|aalu)\b|\b(the|that|your|this) (guy|man|person|worker|plumber|electrician|carpenter|painter|mechanic|technician|shop|shopkeeper)\b|அவர்|அவன்|போன்|யாரும்/;
+/** A "not" right before a bad word: the bad thing did not happen. */
+const NOT_BAD = /\b(not|never|no|wasn'?t|isn'?t|didn'?t|did not|does not|doesn'?t|without( any)?|nothing( was)?)\s+((even|at all|very|too|so|a bit|any|come|came|coming|ask(ed|ing)?|charg(e|ed|ing)|take|took|demand(ed)?|for|me|be|been|make|made|leave|left)\s+){0,3}(rude|late|dirty|mess|messy|untidy|arrogant|fraud|cheat\w*|scam\w*|fake|thief|steal\w*|stole|stolen|theft|threat\w*|harass\w*|shout\w*|scold\w*|abus\w*|misbehav\w*|over ?charg\w*|extra( (money|charge))?|more money|too much|(in )?advance|double|expensive|costly)\b/g;
+const ABOUT_PERSON = /\b(he|she|they|him|her|them|his|nobody|no one|anyone|someone|phone|call|calls|avar|avaru|avan|aalu)\b|\b(the|that|your|this) (guy|man|person|shop|shopkeeper)\b|\b(worker|plumber|electrician|carpenter|painter|mechanic|technician)\b|அவர்|அவன்|போன்|யாரும்/;
 /** Asking for something new ("water not coming, need plumber") is a request, not a complaint. */
 const NEW_NEED = /\b(need|needed|want|wanted|required|require|venum|venam|vendum|looking for|send (a|an|me))\b|வேண்டும்/;
+/** Asking us, not telling us: "is it ok?", "is 800 fair", "sariya?". */
+const ASKING = /[?？]\s*$|\bwhat (to|can i|should i|shall i|do i) ?(do)?\b|\benna (pann?a\w*|seiya\w*)\b|என்ன (செய்ய|பண்ண)|\b(is|was) (it|this|that|he|she|\d+)\b.*\b(ok|okay|fair|normal|right|correct|reasonable|too much|costly)\b|\b(sariya|correct ?ah|ok ?va|normal ?ah)\b|சரியா|நியாயமா/i;
+const ASKING_LATE = /\bwhat (to|can i|should i|shall i) ?(do)?\b|\benna (pann?a\w*|seiya\w*)\b|என்ன (செய்ய|பண்ண)/i;
 const CODES = new Set(['no_show', ...Object.keys(REASONS)]);
-
-/** Their latest match not yet answered for (no outcome, not reported), within the report window. */
-async function latestMatch(phone: string): Promise<(LastRequest & { name: string }) | undefined> {
-  const db = await getDb();
-  const row = (await db.query<{ id: number; name: string }>(
-    `select q.id, coalesce(m.business_name, m.full_name) as name from requests q join members m on m.id = q.assigned_member_id
-     where q.seeker_phone = $1 and q.status = 'assigned' and q.assigned_at > $2 and q.outcome is null
-       and not exists (select 1 from reports x where x.request_id = q.id and x.reporter_phone = $1)
-     order by q.assigned_at desc limit 1`, [phone, new Date(clock.now().getTime() - RULES.reportDays * DAY)])).rows[0];
-  if (!row) return undefined;
-  const r = await requestById(phone, Number(row.id));
-  return r && { ...r, name: row.name };
-}
 
 registerAction({
   name: 'complain',
   needs: 'text',
-  about: 'They say what went wrong with the worker or shop they were matched with (did not come, not answering the phone, late, rude, overcharged, did not finish, theft...). Recorded at once, with a sorry; never show them lists. Value: one of no_show, late, rude, untidy, overcharged, unfinished, theft, harassment, fraud, advance_payment, other.',
+  about: 'They say what went wrong with the worker or shop they were matched with (did not come, not answering the phone, late, rude, overcharged, did not finish, theft...). They are asked yes or no first; never show them lists. Value: one of no_show, late, rude, untidy, overcharged, unfinished, theft, harassment, fraud, advance_payment, other.',
   // their words name a problem with a person ("water not coming" is a new need, not a complaint), and only
   // when they have a match to be about (else other rules go on)
-  rule: (t) => !!reasonFrom(t) && ABOUT_PERSON.test(` ${t} `) && !NEW_NEED.test(t),
+  // "he is late, what to do?" is a question about the booking (safety/status.ts), not a complaint yet
+  rule: (t) => !!reasonFrom(t) && !(reasonFrom(t) === 'late' && ASKING_LATE.test(t)) && ABOUT_PERSON.test(` ${t} `) && !NEW_NEED.test(t.replace(/\b(do not|don'?t|no longer) (want|need)\b/g, '')), // "I don't want him" is not a new need
   order: 15,
-  plan: async (ctx, value) => {
-    const r = await latestMatch(ctx.phone);
-    if (!r) return null;
+  plan: async (ctx, value, picked) => {
+    const all = await complaintMatches(ctx.phone, ctx.text);
+    if (!all.length) return null;
     if (value === PROBE) return { arg: '' };
-    return { arg: String(r.id) }; // done at once: telling us is the customer's own decision
+    if (picked) return [...all, ...(await openMatches(ctx.phone, true))].some((m) => String(m.id) === picked) ? { arg: picked } : null;
+    const v = value.trim().toLowerCase();
+    // their own words first: they say more than a one-word reason
+    const reason = reasonFrom(ctx.text) ?? (CODES.has(v) ? v : reasonFrom(value));
+    const w = whichMatch(ctx.text, all);
+    if (w.many) return { arg: '', question: ctx.t('cmp_which'), which: whichOptions(ctx, w.many), value: reason ?? 'other' };
+    if (!w.one) return null;
+    const vars = { ...reqVars(ctx, w.one), name: w.one.name, reason: ctx.t(`rep_${reason ?? 'other'}` as TextKey).toLowerCase() };
+    // a question ("he asked 800 for a tap, is it ok?") or no clear problem: they may only be asking
+    const question = !reason || reason === 'other' || ASKING.test(ctx.text) ? ctx.t('cmp_ask_first', vars)
+      : reason === 'no_show' ? ctx.t('cmp_ask_noshow', vars)
+      : REASONS[reason] === 'critical' ? ctx.t('cmp_ask_critical', vars) : ctx.t('cmp_ask', vars);
+    return { arg: String(w.one.id), question, value: reason ?? 'other' };
   },
   run: async (ctx, arg, value) => {
-    const r = await latestMatch(ctx.phone);
-    if (!r || String(r.id) !== arg) return;
+    const r = [...(await openMatches(ctx.phone)), ...(await openMatches(ctx.phone, true))].find((m) => String(m.id) === arg);
+    if (!r) return;
     const v = value.trim().toLowerCase();
     const reason = CODES.has(v) ? v : reasonFrom(value) ?? reasonFrom(ctx.text) ?? 'other';
     const db = await getDb();
     const now = clock.now();
-    if (reason === 'no_show') {
+    const live = r.status === 'assigned'; // one already swapped for another person was closed then: only the complaint is recorded
+    if (reason === 'no_show' && live) {
       await db.query("update requests set outcome = 'no_show', outcome_at = $2 where id = $1 and outcome is null", [r.id, now]);
       await signal('no_show', r.assigned_member_id ? Number(r.assigned_member_id) : null, {}, r.id);
     }
     const out = await fileReport(r.id, ctx.phone, reason, reason === 'no_show' ? 'followup' : 'report_button');
-    if (out.kind === 'ok' && reason !== 'no_show') {
+    if (out.kind === 'ok' && reason !== 'no_show' && live) {
       await db.query('update requests set outcome = coalesce(outcome, $3), outcome_at = coalesce(outcome_at, $2) where id = $1',
         [r.id, now, reason === 'unfinished' ? 'problem' : 'completed']);
     }
@@ -85,7 +94,7 @@ registerAction({
       : reason === 'no_show' ? 'cmp_noshow' : reason === 'other' ? 'cmp_other' : 'cmp_noted';
     const sorry = ctx.t(said, vars);
     // someone else for the same need and place, if nothing is open now
-    if (r.module === 'service' && !(await openRequestOf(ctx.phone))) {
+    if (r.module === 'service' && r.status === 'assigned' && !(await openRequestOf(ctx.phone))) { // already swapped: they have someone
       return askInText(ctx, 'find_another', String(r.id), '', `${sorry}\n\n${ctx.t('cmp_offer', vars)}`);
     }
     await ctx.reply(sorry);
@@ -96,8 +105,9 @@ registerAction({
 registerAction({
   name: 'find_another',
   about: 'After a problem with the person they were matched with: ask others nearby for the same need and place.',
-  plan: async (ctx) => {
+  plan: async (ctx, _v, picked) => {
     if (await openRequestOf(ctx.phone)) return null;
+    if (picked) return (await requestById(ctx.phone, Number(picked))) ? { arg: picked } : null;
     const db = await getDb();
     const r = (await db.query<{ id: number }>(
       `select q.id from requests q where q.seeker_phone = $1 and q.status = 'assigned'
@@ -109,3 +119,35 @@ registerAction({
     if (r) await requestLike(ctx, r);
   },
 });
+
+// "I lied about him", "that complaint was a mistake": told to the team, who decide. The chat cannot undo it itself.
+const TAKE_BACK = /\b(mistake|mistaken|lied|lying|not true|false|wrong(ly)?|by accident|accidentally)\b.*\b(complain\w*|report\w*|about (him|her|them))\b|\b(complain\w*|report\w*)\b.*\b(mistake|mistaken|lied|not true|false|wrong(ly)?|by accident|accidentally)\b|\b(take back|withdraw|undo|remove|cancel|delete) (the |my |that )?(complaint|report)\b|\bi lied\b/;
+registerAction({
+  name: 'take_back_complaint',
+  about: 'They say a complaint they made was a mistake or not true, and want it taken back: our team is told.',
+  rule: (t) => TAKE_BACK.test(t),
+  order: 13,
+  plan: async (ctx, _v, picked) => {
+    const db = await getDb();
+    const r = (await db.query<{ id: number; name: string }>(
+      `select x.id, coalesce(m.business_name, m.full_name) as name from reports x join members m on m.id = x.member_id
+       where x.reporter_phone = $1 and x.status <> 'dismissed' and x.created_at > $2 ${picked ? 'and x.id = $3' : ''} order by x.id desc limit 1`,
+      [ctx.phone, new Date(clock.now().getTime() - RULES.reportDays * 86400_000), ...(picked ? [Number(picked)] : [])])).rows[0];
+    return r ? { arg: String(r.id), question: ctx.t('cmp_back_q', { name: r.name }) } : null;
+  },
+  run: async (ctx, arg) => {
+    const db = await getDb();
+    const r = (await db.query<{ id: number }>(
+      `update reports set review_note = 'The customer says this was a mistake' where id = $1 and reporter_phone = $2 and status <> 'dismissed' returning id`,
+      [Number(arg), ctx.phone])).rows[0];
+    if (r) await raiseTeamAlert('taken_back', `taken_back:${r.id}`, 'A customer took back a complaint', `Report ${r.id}: see Safety, All reports, and dismiss it if you agree`);
+    await ctx.reply(ctx.t(r ? 'cmp_back_done' : 'act_expired'));
+  },
+});
+
+// "Ravi was very rude to my mother": the name says who, so it is about that booking even with the AI off.
+registerSureText(async (ctx) => {
+  if (!reasonFrom(ctx.text) || NEW_NEED.test(ctx.text) || ASKING.test(ctx.text)) return false;
+  const all = await complaintMatches(ctx.phone, ctx.text);
+  return all.some((m) => named(ctx.text, m.name)) && offer(ctx, 'complain', ctx.text);
+}, 50);

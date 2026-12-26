@@ -29,7 +29,7 @@ export async function showMember(box, id, onDecided) {
     el('a', { href: `/admin/api/members/${m.id}/files/${f.id}`, target: '_blank' }, f.pdf
       ? el('div', { class: 'pdf-file' }, '📄 PDF', el('div', { class: 'small' }, 'Open in a new tab'))
       : el('img', { src: `/admin/api/members/${m.id}/files/${f.id}`, alt: f.kind })),
-    el('figcaption', {}, { id_photo: 'ID photo', selfie: `Selfie (should show ${m.liveness_code} fingers)`, signboard: 'Shop signboard', company_doc: DOC[f.doc_type] ?? 'Company certificate' }[f.kind],
+    el('figcaption', {}, { id_photo: 'ID photo', selfie: `Selfie (should show ${m.liveness_code} fingers)`, signboard: 'Shop signboard', company_doc: DOC[f.doc_type] ?? 'Company certificate', trade_proof: 'Proof for another work' }[f.kind],
       f.delete_after ? el('div', { class: 'muted' }, `auto-deletes ${fmtTime(f.delete_after)}`) : null)))
     : [el('div', { class: 'muted small' }, 'No ID photos (deleted on schedule after the decision, or none sent).')]));
 
@@ -45,7 +45,8 @@ export async function showMember(box, id, onDecided) {
       el('h2', {}, m.full_name || '(no name)', ' ', statusTag(m.status)),
       kv([
         ['Joining as', ROLE[m.role]], [m.role === 'employer' ? 'Company' : 'Business', m.business_name], ['Work / shop type', m.category],
-        ['Jobs wanted', d.jobRoles?.length ? d.jobRoles.join(', ') : ''], ['Experience', m.role === 'job_seeker' ? `${m.experience_years ?? 0} years` : ''],
+        ['Other work', d.trades?.length ? d.trades.map((x) => `${x.name_en}${x.status === 'pending' ? ' (waiting for a check in Worker support)' : ''}`).join(', ') : ''],
+        ['Jobs wanted', d.jobRoles?.length ? d.jobRoles.join(', ') : ''], ['Experience', m.role === 'job_seeker' || m.experience_years != null ? `${m.experience_years ?? 0} years` : ''],
         ['About', m.about], ['Looking for work', m.role === 'job_seeker' ? (m.open_to_work ? 'Yes' : 'No (paused)') : ''],
         ['Certificates', m.role === 'employer' ? `${new Set(d.files.filter((f) => f.kind === 'company_doc').map((f) => f.doc_type)).size} of 2 needed` : ''],
         ['Phone', `${fmtPhone(m.phone)} (${m.channel === 'whatsapp' ? 'real WhatsApp' : 'simulated'})`],
@@ -105,17 +106,27 @@ export async function showMember(box, id, onDecided) {
           ? el('button', { onclick: async () => { if (!await ask({ title: 'Reverse this point loss?', body: `The ${p.points} points come back to ${m.full_name}'s score. Do this when the customer was wrong.`, ok: 'Reverse' })) return; await api(`/admin/api/penalties/${p.id}/reverse`, {}); showMember(box, id, onDecided); } }, 'Reverse')
           : tag(`reversed by ${p.reversed_by}`))))))));
   }
+  if (d.autoCheck) {
+    const a = d.autoCheck, bad = a.rules.filter((r) => !r.ok);
+    parts.splice(2, 0, el('div', { class: 'card' },
+      el('h2', {}, 'Automatic check ', tag(a.outcome === 'approved' ? 'approved' : a.outcome === 'again' ? 'asked for a new photo' : 'sent to a person', a.outcome === 'approved' ? 'real' : 'pending')),
+      a.reason === 'spot_check' ? el('p', { class: 'small' }, 'Everything passed. This one is a spot check: please look with fresh eyes.')
+        : bad.length ? el('ul', { class: 'warn-list' }, bad.map((r) => el('li', {}, `Not passed: ${r.text}`))) : null,
+      a.rules.some((r) => r.ok) ? el('details', {}, el('summary', {}, `${a.rules.filter((r) => r.ok).length} rules passed`), el('ul', { class: 'small' }, a.rules.filter((r) => r.ok).map((r) => el('li', {}, r.text)))) : null,
+      el('p', { class: 'muted small' }, `Checked ${fmtTime(a.created_at)}. The AI can be wrong: decide from the photos.`)));
+  }
   // Waiting applications: the decision sits right under the photos it depends on.
   // onDecided returns true when the page moved on itself (the popup opened the next applicant).
-  if (m.status === 'pending_review') parts.splice(2, 0, decisionForm(m, d.reasons, d.files, () => { if (!onDecided?.()) showMember(box, id, onDecided); }));
+  if (m.status === 'pending_review') parts.splice(2, 0, decisionForm(m, d.reasons, d.files, d.autoCheck?.id_name, () => { if (!onDecided?.()) showMember(box, id, onDecided); }));
   box.replaceChildren(...parts);
 }
 
-function decisionForm(m, reasons, files, done) {
+function decisionForm(m, reasons, files, readName, done) {
   const company = m.role === 'employer';
   const docCount = new Set(files.filter((f) => f.kind === 'company_doc').map((f) => f.doc_type)).size;
   const docs = el('input', { type: 'checkbox' });
   const idName = el('input', { type: 'text', placeholder: 'Name exactly as on the ID', value: m.id_name ?? '' });
+  const readNote = readName ? el('p', { class: 'small muted' }, `The AI read "${readName}". Check it on the card and type it yourself.`) : null;
   const age = el('input', { type: 'checkbox' });
   const note = el('input', { type: 'text', placeholder: 'Internal note (needed to override a name mismatch)' });
   const reason = el('select', {}, el('option', { value: '' }, 'Choose a reason…'), reasons.map((r) => el('option', { value: r }, REASON[r])));
@@ -170,7 +181,7 @@ ${told(r.delivery)}`, r.delivery === 'sent' ? '' : 'bad');
     el('div', { class: 'choices' },
       el('div', { class: 'choice' },
         el('h3', {}, 'Approve'),
-        manual ? el('label', { class: 'field' }, el('span', {}, 'Name on the ID'), idName) : el('p', { class: 'small' }, `Name from the identity check: ${m.id_name}`),
+        manual ? el('label', { class: 'field' }, el('span', {}, 'Name on the ID'), idName, readNote) : el('p', { class: 'small' }, `Name from the identity check: ${m.id_name}`),
         el('label', { class: 'check field' }, age, '18 or older per the ID'),
         company ? el('label', { class: 'check field' }, docs, `Certificates checked: valid and in the company's name (${docCount} sent)`) : null,
         el('label', { class: 'field' }, el('span', {}, 'Note (optional)'), note),

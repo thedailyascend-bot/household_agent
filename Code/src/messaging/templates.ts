@@ -151,6 +151,15 @@ export const TEMPLATES = {
     },
     buttons: { en: ['Reply'], ta: ['பதில்'] },
   },
+  support_reply: {
+    category: 'UTILITY',
+    purpose: 'A person in our team answers a member (worker, shop, broker, house owner) who wrote to support',
+    body: {
+      en: 'Message from our team: {{1}}\nYou can answer here.',
+      ta: 'எங்கள் குழுவிடமிருந்து: {{1}}\nஇங்கேயே பதில் அனுப்பலாம்.',
+    },
+    buttons: { en: ['Reply'], ta: ['பதில்'] },
+  },
   job_update: {
     category: 'UTILITY',
     purpose: 'Tell a worker or shop already asked about a request that the customer changed it (time, urgent, details, photo)',

@@ -1,11 +1,11 @@
 // Switch-on numbers (PDF p7): advisory only. "Charging begins on a number, not on a date."
-import { api, el, fmtTime, tag } from '../app.js';
+import { api, el, fmtTime, tag, icon } from '../app.js';
 
 const ROLE = { worker: 'Service workers (from month 7)', broker: 'Property brokers (from month 7)', shop: 'Shops (from month 9)' };
 const RUNG = {
   not_yet: ['NOT YET', '', 'Stay free. The problem is supply, not price. Keep the field team recruiting.'],
   prepare: ['PREPARE', 'pending', 'Send earnings reports. Test the wallet with 10 volunteers. Draft the announcement.'],
-  switch_on: ['SWITCH ON', 'real', "Announce with 30 days' notice. Charging begins the following month."],
+  switch_on: ['SWITCH ON', 'real', "Announce with 30 days' notice. Then start charging on the Billing page."],
 };
 let root;
 
@@ -39,7 +39,7 @@ async function draw() {
 
 export async function render(el_, tools) {
   root = el_;
-  tools.append(el('button', { onclick: draw }, 'Refresh'));
+  tools.append(el('button', { onclick: draw }, icon('refresh'), 'Refresh'));
   await draw();
 }
 export const onLive = () => root?.isConnected && draw();

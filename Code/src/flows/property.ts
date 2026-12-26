@@ -6,7 +6,7 @@
 //    told that someone chose it (never the seeker's name or number). Seekers' details never go to brokers.
 //  PROPERTY <ID> (from the QR) sends that listing's private link.
 import { config } from '../config.js';
-import { joinOrMenu, norm, registerChoice, registerCommand, registerDirectText, registerFlow, setNeedStarter, type Ctx } from '../conversation/router.js';
+import { joinOrMenu, norm, registerChoice, registerCommand, registerDirectText, registerFlow, setNeedStarter, skippable, type Ctx } from '../conversation/router.js';
 import { getDb } from '../db/index.js';
 import type { TextKey } from '../i18n.js';
 import { send } from '../messaging/outbox.js';
@@ -73,7 +73,7 @@ async function go(ctx: Ctx, step: string, d: Draft): Promise<void> {
     case 's_budget':
       return ctx.reply(t(d.purpose === 'rent' ? 's_ask_budget_rent' : 's_ask_budget_sale'));
     case 'l_size':
-      return ctx.reply(t('l_ask_size'));
+      return ctx.reply(skippable(ctx, t('l_ask_size')));
     case 'l_where':
       return ctx.reply({ kind: 'location_request', text: t('l_ask_where') });
     case 's_where':
@@ -81,7 +81,7 @@ async function go(ctx: Ctx, step: string, d: Draft): Promise<void> {
     case 'l_photos':
       return ctx.reply({ kind: 'buttons', text: t('l_ask_photos'), buttons: [{ id: 'prop:ph:done', title: t('btn_done') }, { id: 'prop:ph:skip', title: t('btn_skip') }] });
     case 'l_desc':
-      return ctx.reply(t('l_ask_desc'));
+      return ctx.reply(skippable(ctx, t('l_ask_desc')));
     case 'l_confirm': {
       const summary = [
         `• ${titleOf({ purpose: d.purpose!, ptype: d.ptype!, bhk: d.bhk ?? null }, ctx.lang)}`,
@@ -126,7 +126,11 @@ export async function startFromRead(ctx: Ctx, r: PropertyRead): Promise<boolean>
     await startListing(ctx, { purpose: w === 'rent_out' ? 'rent' : 'sale', ptype: r.ptype, bhk: hasRooms(r.ptype) ? r.bhk : undefined });
     return true;
   }
-  const d: Draft = { mode: 'search', purpose: w === 'rent' ? 'rent' : 'sale', ptype: r.ptype, bhk: hasRooms(r.ptype) ? r.bhk : undefined, budget: r.budget,
+  // a detail added to the search being set up ("2 bedrooms", "under 15k"): what was said before is kept
+  const was = D(ctx);
+  const old: Draft = ctx.state.flow === 'property' && was.mode === 'search' && was.purpose === (w === 'rent' ? 'rent' : 'sale') && (ctx.state.step !== 'results' || r.change) ? { ...was, shown: undefined, ...(r.place ? { radiusKm: undefined } : {}) } : {}; // also after the results: "padi", "2 bhk then"
+  const ptype = r.ptype ?? old.ptype;
+  const d: Draft = { ...old, mode: 'search', purpose: w === 'rent' ? 'rent' : 'sale', ptype, bhk: hasRooms(ptype) ? r.bhk ?? old.bhk : undefined, budget: r.budget ?? old.budget,
     ...(r.place ? { lat: r.place.lat, lng: r.place.lng, area: r.place.name } : {}) };
   // what the sentence did not say is asked, in the usual order; what it did say is never asked again
   await nextSearchStep(ctx, d);
@@ -244,6 +248,7 @@ async function handle(ctx: Ctx): Promise<void> {
       return saveEdit(ctx, d, { bhk: n });
     }
     case 'e_size': {
+      if (id === 'prop:same') { await ctx.clearState(); return ctx.reply(ctx.t('ed_unchanged', { pid: d.editPid! })); }
       const n = text === '-' ? null : Number(text.replace(/[,\s]|sq\.?\s*ft|sqft/gi, ''));
       if (n !== null && (!Number.isInteger(n) || n <= 0 || n > 1e7)) return askEdit(ctx, d.editPid!, 'size');
       return saveEdit(ctx, d, { size: n });
@@ -265,6 +270,7 @@ async function handle(ctx: Ctx): Promise<void> {
       return askEdit(ctx, d.editPid!, 'photos');
     }
     case 'e_desc':
+      if (id === 'prop:same') { await ctx.clearState(); return ctx.reply(ctx.t('ed_unchanged', { pid: d.editPid! })); }
       if (!text) return askEdit(ctx, d.editPid!, 'desc');
       return saveEdit(ctx, d, { description: text === '-' ? null : oneLine(text) });
 
@@ -430,7 +436,23 @@ registerAction({
   },
 });
 
-registerFlow('property', { start: (ctx) => go(ctx, 'menu', {}), handle,
+registerFlow('property', { start: (ctx) => go(ctx, 'menu', {}), handle, aiOnRetry: true,
+  chat: {
+    // listing or editing a place is data entry (null); searching is a conversation
+    plain: (ctx) => {
+      const step = ctx.state.step ?? '';
+      if (step === 's_budget') return ctx.text === '-' || !!parsePrice(ctx.text);
+      if (step === 's_where') return ctx.text.split(/\s+/).length <= 4 && !!findPlace(ctx.text);
+      return null;
+    },
+    soFar: async (ctx) => {
+      const d = D(ctx), step = ctx.state.step ?? '';
+      if (d.mode !== 'search') return {};
+      return { text: [`a place to ${d.purpose === 'sale' ? 'buy' : 'rent'}`, d.ptype ?? '', d.bhk ? `${d.bhk} BHK` : '', d.budget ? `up to ${d.budget}` : '', d.area ? `in ${d.area}` : ''].filter(Boolean).join(', '),
+        waiting: ({ s_type: 'the type of place', s_bhk: 'how many bedrooms', s_budget: 'the most they can pay', s_where: 'the area', results: 'nothing: results were shown. A new area, size or budget: kind need property with it' } as Record<string, string>)[step] };
+    },
+    under: (ctx) => (ctx.state.step === 's_where' ? { kind: 'location_request' } : undefined),
+  },
   typedSteps: ['l_price', 's_budget', 'l_size', 'l_where', 's_where', 'l_photos', 'l_desc', 'e_price', 'e_size', 'e_where', 'e_photos', 'e_desc'] });
 registerDirectText((ctx) => startFromText(ctx, ctx.text), 'property');
 setNeedStarter('property', startFromRead); // a house request the AI read
@@ -591,10 +613,12 @@ async function askEdit(ctx: Ctx, pid: string, f: EditField): Promise<void> {
   if (f === 'price') return ctx.reply(t(l.purpose === 'rent' ? 'l_ask_price_rent' : 'l_ask_price_sale'));
   if (f === 'bhk') return ctx.reply({ kind: 'list', text: t('l_ask_bhk'), buttonLabel: t('menu_button'), sections: [{ rows:
     [1, 2, 3, 4].map((n) => ({ id: `prop:b:${n}`, title: `${n === 4 ? '4+' : n} BHK` })) }] });
-  if (f === 'size') return ctx.reply(t('l_ask_size'));
+  // not Skip: on a listing that is already up, leaving the question must not wipe what it says
+  const keep = (text: string) => ctx.reply({ kind: 'buttons', text, buttons: [{ id: 'prop:same', title: t('btn_keep_same') }] });
+  if (f === 'size') return keep(t('l_ask_size'));
   if (f === 'where') return ctx.reply({ kind: 'location_request', text: t('l_ask_where') });
   if (f === 'photos') return ctx.reply({ kind: 'buttons', text: t('ed_ask_photos'), buttons: [{ id: 'prop:ph:done', title: t('btn_done') }, { id: 'prop:ph:skip', title: t('btn_keep_photos') }] });
-  return ctx.reply(t('l_ask_desc'));
+  return keep(t('l_ask_desc'));
 }
 
 /** Saves one change, says what it now shows, and shows the listing again. */

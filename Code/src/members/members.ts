@@ -47,6 +47,9 @@ export interface Member {
 
 /** THE rule for who may appear in results or get alerts. Suspended is its own status, so it is excluded. */
 export const referableSql = (alias = 'm') => `${alias}.status = 'verified'`;
+/** Does this member do that kind of work: the first one they joined with, or a further one the team approved? */
+export const doesSql = (alias: string, category: string) => `(${alias}.category_id = ${category} or exists (select 1 from member_trades mt
+  where mt.member_id = ${alias}.id and mt.category_id = ${category} and mt.status = 'verified'))`;
 export const isReferable = (m: Pick<Member, 'status'>) => m.status === 'verified';
 
 export async function getMember(id: number): Promise<Member | undefined> {
@@ -64,18 +67,20 @@ export async function startDraft(phone: string, role: Role): Promise<Member> {
   const db = await getDb();
   const now = clock.now();
   // Through deleteMember, so the old application's photo FILES go too (the cascade only removes rows).
-  const old = await db.query<{ id: number }>("select id from members where phone = $1 and role = $2 and status in ('draft', 'rejected')", [phone, role]);
+  const old = await db.query<{ id: number; doubt: boolean }>(
+    `select id, (status = 'rejected' or needs_person or exists (select 1 from member_auto_checks a where a.member_id = members.id and a.outcome <> 'approved')) as doubt
+     from members where phone = $1 and role = $2 and status in ('draft', 'rejected')`, [phone, role]);
   for (const o of old.rows) await deleteMember(Number(o.id), { actor: 'system', reasonCode: 'replaced_by_new_application' });
   const r = await db.query<Member>(
-    'insert into members (ref, phone, role, status, created_at, updated_at) values ($1, $2, $3, $4, $5, $5) returning *',
-    [`m_${randomUUID().slice(0, 12)}`, phone, role, 'draft', now],
+    'insert into members (ref, phone, role, status, created_at, updated_at, needs_person) values ($1, $2, $3, $4, $5, $5, $6) returning *',
+    [`m_${randomUUID().slice(0, 12)}`, phone, role, 'draft', now, old.rows.some((o) => o.doubt)],
   );
   return r.rows[0];
 }
 
 const COLUMNS = new Set(['status', 'full_name', 'birth_year', 'business_name', 'category_id', 'location_name', 'reference_name',
   'reference_phone', 'id_method', 'id_doc_type', 'id_name', 'id_provider_ref', 'name_match', 'liveness_code', 'submitted_at',
-  'experience_years', 'about', 'open_to_work']);
+  'experience_years', 'about', 'open_to_work', 'ai_check_ok']);
 
 export async function updateMember(id: number, fields: Record<string, unknown>): Promise<void> {
   const keys = Object.keys(fields).filter((k) => COLUMNS.has(k));

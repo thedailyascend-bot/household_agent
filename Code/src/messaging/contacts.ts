@@ -14,6 +14,7 @@ export interface Contact {
   consent_version: string | null;
   consented_at: Date | null;
   created_at: Date;
+  quiet_since: Date | null;
 }
 
 export async function getContact(phone: string): Promise<Contact | undefined> {

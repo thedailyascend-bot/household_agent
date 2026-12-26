@@ -4,6 +4,7 @@
 export const PAGES = [
   { id: 'overview', label: 'Home' },
   { id: 'chats', label: 'Chats', help: 'Everyone who has written to the agent. Opening a person is recorded in the legal log.' },
+  { id: 'support', label: 'Worker support', help: 'Workers, shops and other members who wrote to the team. Answer them here and change the details they ask for. Opening a person is recorded in the legal log.' },
   { id: 'requests', label: 'Requests', help: 'Every customer request: who was asked, who said yes, who got the job. Unanswered ones show where to recruit.' },
   { id: 'shops', label: 'Shop referrals', parent: 'requests', help: 'Item requests sent to shops and which shop had it.' },
   { id: 'members', label: 'Members', help: 'Everyone who registered, with their status. Open one to see score, safety and photos.' },
@@ -30,6 +31,7 @@ const P = {
   gift: '<rect x="2.2" y="6" width="11.6" height="3" rx="1"/><path d="M3.2 9v4.8h9.6V9M8 6v7.8M8 6c-.9-2.6-3.8-3-3.8-1.4C4.2 5.6 6 6 8 6zm0 0c.9-2.6 3.8-3 3.8-1.4 0 1-1.8 1.4-3.8 1.4z"/>',
   overview: '<path d="M2.5 7 8 2.5 13.5 7v6.5h-4v-4h-3v4h-4z"/>',
   chats: '<path d="M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z"/><path d="M5.5 6.5h5M5.5 8.5h3"/>',
+  support: '<path d="M2.5 9V8a5.5 5.5 0 0 1 11 0v1"/><rect x="1.8" y="8.5" width="2.8" height="4" rx="1.2"/><rect x="11.4" y="8.5" width="2.8" height="4" rx="1.2"/><path d="M12.8 12.5c0 1.2-1.4 1.8-3.3 1.8"/>',
   verification: '<path d="M8 1.8 13 4v3.6c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V4z"/><path d="m5.8 8 1.6 1.6L10.4 6.5"/>',
   members: '<circle cx="6" cy="5.5" r="2.5"/><path d="M1.8 13.5c.4-2.4 2.1-3.8 4.2-3.8s3.8 1.4 4.2 3.8"/><path d="M10.5 3.2a2.5 2.5 0 0 1 0 4.8M12 9.9c1.2.5 2 1.7 2.2 3.6"/>',
   requests: '<rect x="2.5" y="2" width="11" height="12" rx="2"/><path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3"/>',
@@ -52,6 +54,7 @@ const P = {
   refresh: '<path d="M13.5 3v3.5H10"/><path d="M13 6.5A5.5 5.5 0 1 0 13.5 9"/>',
   wrench: '<path d="M10.2 2.2a3.3 3.3 0 0 0-3.9 4.3L2.4 10.4a1.4 1.4 0 0 0 2 2l3.9-3.9a3.3 3.3 0 0 0 4.3-3.9l-1.9 1.9-1.6-.4-.4-1.6z"/>',
   x: '<path d="m4 4 8 8M12 4l-8 8"/>',
+  bell: '<path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8z"/><path d="M6.6 14.2h2.8"/>',
   alert: '<path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.5v3M8 11.5v.1"/>',
 };
 /** An icon element by name (see P). */
@@ -78,7 +81,7 @@ export async function api(url, body) {
   try { r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); } finally { busy(-1); }
   if (r.status === 401) { try { sessionStorage.setItem('hh.back', location.hash); } catch { /* ignore */ } location.href = '/login'; throw new Error('Signed out'); } // session ended: back to sign-in, then back here
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { toast(j.error || `Something went wrong (error ${r.status})`, 'bad'); throw new Error(j.error); }
+  if (!r.ok) { toast(j.error || `Something went wrong (error ${r.status})`, 'bad'); throw Object.assign(new Error(j.error), { status: r.status }); }
   return j;
 }
 
@@ -228,8 +231,9 @@ export function detailPopup({ rows, index = 0, kind = 'Details', fill, onMove, o
  * Confirmation popup for anything that changes data or messages people. Resolves true (or the typed text) / false.
  *   body: string or nodes explaining what will happen   ok: the action's own words ("Pause member")
  *   danger: red button   typed: the exact word the person must type to enable the button
+ *   password: asks for the person's own password (the server checks it)   error: shown in red above the box
  */
-export function ask({ title, body = '', ok = 'Confirm', cancel = 'Cancel', danger = false, typed } = {}) {
+export function ask({ title, body = '', ok = 'Confirm', cancel = 'Cancel', danger = false, typed, password = false, error = '' } = {}) {
   return new Promise((resolve) => {
     const d = dialog('confirm');
     const okBtn = el('button', { class: danger ? 'primary danger-solid' : 'primary', type: 'submit', value: 'ok' }, ok);
@@ -238,15 +242,21 @@ export function ask({ title, body = '', ok = 'Confirm', cancel = 'Cancel', dange
       input = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: typed, 'aria-label': `Type ${typed} to confirm` });
       okBtn.disabled = true;
       input.addEventListener('input', () => { okBtn.disabled = input.value.trim() !== typed; });
+    } else if (password) {
+      input = el('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Your password', 'aria-label': 'Your password' });
+      okBtn.disabled = true;
+      input.addEventListener('input', () => { okBtn.disabled = !input.value; });
     }
     const form = el('form', { method: 'dialog' },
       el('header', { class: 'dlg-head' }, el('div', { class: 'dlg-t' }, el('b', {}, title)),
         el('button', { class: 'icon', type: 'button', 'aria-label': 'Close', onclick: () => shut(d, 'cancel') }, svg(X_ICO))),
       el('div', { class: 'dlg-body' }, typeof body === 'string' ? el('p', {}, body) : body,
-        typed ? el('label', { class: 'typed' }, el('span', {}, 'Type ', el('code', {}, typed), ' to confirm'), input) : null),
+        typed ? el('label', { class: 'typed' }, el('span', {}, 'Type ', el('code', {}, typed), ' to confirm'), input) : null,
+        password ? el('label', { class: 'typed' }, el('span', {}, 'Your sign-in password'), input) : null,
+        error ? el('p', { class: 'ask-error', role: 'alert' }, error) : null),
       el('footer', { class: 'dlg-foot' }, el('button', { type: 'button', onclick: () => shut(d, 'cancel') }, cancel), okBtn));
     d.append(form);
-    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? (typed ? input.value.trim() : true) : false));
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? (typed ? input.value.trim() : password ? input.value : true) : false));
     d.showModal();
     (input ?? okBtn).focus();
   });
@@ -293,7 +303,7 @@ export function tabs(options, onChange, start = '') {
   const btns = options.map(([v, label, cls]) => {
     const n = el('span', { class: `n${cls ? ' ' + cls : ''}` });
     const b = el('button', { type: 'button', role: 'tab', class: 'tab', 'aria-selected': String(v === value), onclick: () => {
-      value = v; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); slide(); try { localStorage.setItem(memo, v); } catch { /* ignore */ } onChange(v);
+      value = v; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); slide(); center(true); try { localStorage.setItem(memo, v); } catch { /* ignore */ } onChange(v);
     } }, label, n);
     b.dataset.v = v;
     return b;
@@ -307,6 +317,12 @@ export function tabs(options, onChange, start = '') {
     ind.style.width = `${b.offsetWidth}px`; ind.style.transform = `translate(${b.offsetLeft - 3}px, ${b.offsetTop - 3}px)`;
     box.classList.add('ready');
   }
+  // phones: the tabs are one line you swipe; the chosen one stays in view
+  let centered = false;
+  function center(smooth) {
+    const b = btns.find((x) => x.dataset.v === value);
+    if (b?.offsetWidth && box.scrollWidth > box.clientWidth) box.scrollTo({ left: b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2, behavior: smooth && !calm() ? 'smooth' : 'auto' });
+  }
   requestAnimationFrame(slide);
   addEventListener('resize', slide);
   return {
@@ -318,7 +334,7 @@ export function tabs(options, onChange, start = '') {
         if (n.textContent !== String(c ?? '') && n.textContent !== '') { n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump'); }
         n.textContent = c ?? ''; n.hidden = c == null || (c === 0 && b.dataset.v !== '');
       }
-      requestAnimationFrame(slide);
+      requestAnimationFrame(() => { slide(); if (!centered && box.isConnected) { centered = true; center(); } });
     },
   };
 }
@@ -342,6 +358,8 @@ const ROLE_ICON = { worker: 'wrench', shop: 'shops', broker: 'property', owner: 
 export const roleBadge = (role, label) => el('span', { class: `role role-${role}` }, icon(ROLE_ICON[role] ?? 'members'), label ?? role);
 
 const seenRows = new Map(); // page + columns -> ids already shown (new ones flash on live updates)
+const shownOnPhone = new Map(); // page + columns -> how many rows a phone shows
+const moreText = (left) => `Show ${Math.min(40, left)} more${left > 40 ? ` (${left} left)` : ''}`;
 const rowKey = (r) => r.id ?? r.phone ?? r.ref ?? r.property_id;
 export function table(cols, rows, { onClick, selected } = {}) {
   const tkey = `${location.hash.split('/')[0]}|${cols.map((c) => c.label).join('|')}`;
@@ -350,17 +368,31 @@ export function table(cols, rows, { onClick, selected } = {}) {
   seenRows.set(tkey, now);
   const anim = (r, i) => (calm() ? '' : !seen ? 'row-in' : rowKey(r) != null && !seen.has(rowKey(r)) ? 'row-new' : '');
   if (!rows.length) return el('div', { class: 'empty' }, el('div', { class: 'em-ico' }, icon('inbox')), el('b', {}, 'Nothing here yet'), 'New items show up here as they happen.');
-  // On phones (admin.css, table.list) each row becomes a small card: the first cell on top, the others under it
-  // with their column name (data-label); empty cells ('–') are left out there.
-  const cell = (c, r) => {
+  // On phones (admin.css, table.list) each row becomes a compact item: the title, one thing at the right end, and
+  // the rest on a small line below. A column's `m` says where it goes there: 'main' (title; the first column if none
+  // says so), 'end' (right), 'plain' (below, without its column name), 'badge' (on the picture), 'block' (own line),
+  // 'hide'. Without `m` it goes below with its column name. Empty cells ('–') are left out there.
+  const hasMain = cols.some((c) => c.m === 'main');
+  const cell = (c, r, i) => {
+    const m = typeof c.m === 'function' ? c.m(r) : c.m ?? (!hasMain && i === 0 ? 'main' : null);
     const v = c.render ? c.render(r) : r[c.key] ?? '–';
     const txt = v instanceof Node ? v.textContent.trim() : String(v ?? '').trim();
-    return el('td', { class: [c.num && 'num', (txt === '–' || (txt === '' && !(v instanceof Element && v.querySelector('img,svg,button,input')))) && 'nil'].filter(Boolean).join(' ') || null, 'data-label': c.label || null }, v);
+    return el('td', { class: [c.num && 'num', m && `m-${m}`, (txt === '–' || (txt === '' && !(v instanceof Element && v.querySelector('img,svg,button,input')))) && 'nil'].filter(Boolean).join(' ') || null, 'data-label': c.label || null }, v);
   };
+  // Long lists: phones show the first 20 and a "Show more" button (computers show everything).
+  const base = shownOnPhone.get(tkey) ?? 20;
+  const limit = rows.length <= base + 5 ? rows.length : base; // no button for only a few more
+  const more = rows.length <= limit ? null : el('tr', { class: 'more-row' }, el('td', { colspan: cols.length }, el('button', { type: 'button', onclick: (e) => {
+    const tr = e.currentTarget.closest('tr');
+    const over = [...tr.parentElement.querySelectorAll('tr.over')];
+    over.slice(0, 40).forEach((x) => x.classList.remove('over'));
+    shownOnPhone.set(tkey, rows.length - Math.max(0, over.length - 40));
+    if (over.length <= 40) tr.remove(); else e.currentTarget.textContent = moreText(over.length - 40);
+  } }, moreText(rows.length - limit))));
   return el('table', { class: 'list' },
     el('thead', {}, el('tr', {}, cols.map((c) => el('th', { class: c.num ? 'num' : null }, c.label)))),
-    el('tbody', {}, rows.map((r, i) => el('tr', { class: [onClick && 'click', selected?.(r) && 'sel', anim(r, i)].filter(Boolean).join(' '), style: `--i:${Math.min(i, 12)}`, onclick: onClick && (() => onClick(r)) },
-      cols.map((c) => cell(c, r))))));
+    el('tbody', {}, rows.map((r, i) => el('tr', { class: [onClick && 'click', selected?.(r) && 'sel', i >= limit && 'over', anim(r, i)].filter(Boolean).join(' '), style: `--i:${Math.min(i, 12)}`, onclick: onClick && (() => onClick(r)) },
+      cols.map((c, n) => cell(c, r, n)))), more));
 }
 
 /**
@@ -388,6 +420,19 @@ let pageOutAnim = null;
 /** Plays a short fade, but never leaves content faded if the browser does not play it (e.g. a hidden tab). */
 const softly = (node, frames, opts) => { if (document.hidden) return; const a = node.animate(frames, opts); setTimeout(() => { if (a.playState !== 'finished') a.cancel(); }, opts.duration + 450); };
 let refreshTimer;
+let bell; // bell.js, once it has loaded
+let unreachable = false; // the open page failed because the server did not answer
+/** Reload once the server answers (a page file that failed to load is only fetched again after a reload). */
+async function tryAgain(quiet = false) {
+  if (!quiet) busy(1);
+  try { await fetch('/login', { cache: 'no-store' }); if (unreachable) location.reload(); } catch { if (!quiet) toast('Still no answer from the app.', 'bad'); } finally { if (!quiet) busy(-1); }
+}
+setInterval(() => { if (unreachable) tryAgain(true); }, 5000);
+
+/** Opens a page from code, e.g. 'safety/report-12', also when that address is already open. */
+export function openPage(hash) {
+  if (location.hash === `#${hash}`) show(hash); else location.hash = hash;
+}
 
 async function show(hash) {
   // '#settings/whatsapp' opens Settings at its WhatsApp section (pages read window.pageSub)
@@ -424,6 +469,7 @@ async function show(hash) {
   document.getElementById('main').scrollTop = 0;
   window.scrollTo(0, 0); // phones scroll the page, not the panel
   root.replaceChildren(skeleton());
+  unreachable = false;
   pageOutAnim?.cancel(); pageOutAnim = null;
   softly(wrap, PAGE_IN, { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' });
   try {
@@ -433,7 +479,12 @@ async function show(hash) {
     enter(root);
     countUp(root);
   } catch (e) {
-    if (e.message !== 'Signed out') root.replaceChildren(empty('This page could not load.', e.message || 'Try Refresh, or check the server window for errors.'));
+    if (e.message === 'Signed out' || seq !== navSeq) return;
+    unreachable = e instanceof TypeError && /fetch|import|load/i.test(e.message); // the browser's own words for "no answer"
+    if (unreachable) tools.replaceChildren(); // its search boxes and buttons cannot work now
+    root.replaceChildren(unreachable
+      ? empty('Cannot reach the app.', el('span', {}, 'It may be stopped, or the internet may be off. This page opens by itself when it is back.', el('br'), el('button', { type: 'button', class: 'try-again', onclick: () => tryAgain() }, icon('refresh'), 'Try again')), 'alert')
+      : empty('This page could not load.', e.message || 'Try Refresh, or check the server window for errors.'));
   }
 }
 
@@ -454,6 +505,28 @@ function moveFilters(tools, filters) {
   if (!hasSearch) { if (f.some((n) => n.matches('span'))) filters.firstChild.remove(); else filters.firstChild.replaceWith(el('span', { class: 'muted small' }, 'Filter')); }
   filters.hidden = false;
 }
+
+/**
+ * Phones: a drop-down in the filter bar opens as a list from the bottom of the screen, with big rows.
+ * admin.css lets the tap fall through the <select> to the bar; here we find which one was under the finger.
+ */
+document.getElementById('filters')?.addEventListener('click', (e) => {
+  if (!matchMedia('(max-width: 560px)').matches || e.target.closest('input')) return;
+  const sel = [...e.currentTarget.querySelectorAll('select')].find((s) => { const b = s.getBoundingClientRect(); return b.width && e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; });
+  if (!sel) return;
+  const title = sel.getAttribute('aria-label') || sel.previousElementSibling?.textContent.trim() || 'Choose';
+  const dlg = el('dialog', { class: 'picker', 'aria-label': title },
+    el('div', { class: 'picker-t' }, title),
+    el('div', { class: 'picker-l' }, [...sel.options].map((o) => el('button', { type: 'button', 'aria-pressed': String(o.selected), onclick: () => {
+      dlg.close(); dlg.remove();
+      if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    } }, el('span', {}, o.textContent), o.selected ? icon('check') : null))));
+  dlg.addEventListener('click', (x) => { if (x.target === dlg) { dlg.close(); dlg.remove(); } });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+});
 
 /** "Live" pill in the top bar: green when updates stream in, orange while reconnecting. */
 let syncAt = Date.now(), syncState = 'live';
@@ -486,6 +559,7 @@ export const updateClock = showClock;
 
 /** Small counts beside the menu items, so waiting work is visible from every page. */
 async function updateCounts() {
+  bell?.refreshBell();
   let o;
   try { o = await api('/admin/api/overview'); } catch { return; }
   const overdue = o.reviews.overdue_reports + o.reviews.overdue_appeals;
@@ -500,6 +574,7 @@ async function updateCounts() {
   set('verification', o.members.pending, 'attn');
   set('safety', o.reviews.open_reports + o.reviews.open_appeals, overdue ? 'alert' : 'attn');
   set('requests', o.requests.open);
+  set('support', o.support, 'attn');
   set('timers', o.jobs.failed, 'alert');
   syncSubs();
 }
@@ -619,6 +694,7 @@ async function init() {
   es.addEventListener('open', () => { if (lost) { lost = false; toast('Back online. Everything is up to date.', 'ok'); live(); } sync('live'); });
   es.addEventListener('error', () => { lost = true; sync('lost'); });
   import('./ux.js').then((m) => m.setup());
+  import('./bell.js').then(async (m) => { await m.setup(); bell = m; });
   try { const back = sessionStorage.getItem('hh.back'); sessionStorage.removeItem('hh.back'); if (back && !location.hash) history.replaceState(null, '', back); } catch { /* ignore */ }
   es.addEventListener('clock', (e) => { showClock(JSON.parse(e.data)); live(); });
   window.addEventListener('hashchange', () => show(location.hash.slice(1)));

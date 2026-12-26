@@ -73,6 +73,12 @@ export const costOf = (model: string, inTok: number, outTok: number, cacheRead =
 // still cautious: real requests measured about 4 characters a token (English and JSON); Tamil script is denser
 export const estTokens = (chars: number): number => Math.ceil(chars / 3.2) + 10;
 
+/** One look at the photos of someone who is joining (up to two photos). Counted in the daily and monthly limits, not in
+ *  the calls of the person's chat; how often is limited in members/autoApprove.ts. */
+export const VERIFY_CALL_USD = 0.002;
+/** The most one photo can cost in input tokens (Claude's own ceiling per picture). */
+export const PHOTO_TOKENS = 4784;
+export const HALF_USED = 'Half of this person\'s AI calls are used: the rest is kept for understanding them';
 export interface CallPlan { ok: true; maxTokens: number }
 export interface Blocked { ok: false; reason: string }
 
@@ -80,22 +86,25 @@ export interface Blocked { ok: false; reason: string }
  * Before a call: may it run, and how long may the reply be so the call stays under the per-call cap?
  * wantOut = the reply length this purpose normally needs; minOut = shorter than this is useless.
  */
-export async function planCall(contactRef: string | null, inputChars: number, wantOut: number, minOut: number): Promise<CallPlan | Blocked> {
+export async function planCall(contactRef: string | null, inputChars: number, wantOut: number, minOut: number, purpose = '', look = 0): Promise<CallPlan | Blocked> {
   const l = await getLimits();
   if (!l.enabled) return { ok: false, reason: 'AI is switched off' };
   const p = PRICES[aiModel()];
-  const inCost = (estTokens(inputChars) * p.in * 1.25) / 1e6; // worst case: the instructions are written to the cache
-  const roomOut = Math.floor(((l.perCallUsd - inCost) * 1e6) / p.out);
-  if (roomOut < minOut) return { ok: false, reason: `Cost per call limit ($${l.perCallUsd}) is too low for this message` };
+  const cap = purpose === 'verify' ? VERIFY_CALL_USD : l.perCallUsd;
+  const inCost = ((estTokens(inputChars) * 1.25 + look) * p.in) / 1e6; // worst case: the instructions are written to the cache
+  const roomOut = Math.floor(((cap - inCost) * 1e6) / p.out);
+  if (roomOut < minOut) return { ok: false, reason: `Cost per call limit ($${cap}) is too low for this message` };
   const db = await getDb();
   const { day, month } = periodStarts();
   const s = (await db.query<{ today: string; month: string; mine: number }>(
     `select coalesce(sum(cost_usd) filter (where at >= $1), 0) as today, coalesce(sum(cost_usd), 0) as month,
-            count(*) filter (where at >= $1 and contact_ref = $3 and status in ('ok', 'error'))::int as mine
+            count(*) filter (where at >= $1 and contact_ref = $3 and status in ('ok', 'error') and purpose <> 'verify')::int as mine
      from ai_calls where at >= $2`, [day, month, contactRef])).rows[0];
   if (Number(s.today) >= l.dailyUsd) return { ok: false, reason: `Daily limit ($${l.dailyUsd}) reached` };
   if (Number(s.month) >= l.monthlyUsd) return { ok: false, reason: `Monthly limit ($${l.monthlyUsd}) reached` };
-  if (contactRef && s.mine >= l.perPersonDaily) return { ok: false, reason: `This person reached ${l.perPersonDaily} AI calls today` };
+  // reading before a fixed answer uses at most half of a person's calls: the rest is kept for understanding what they write
+  if (contactRef && purpose === 'read' && s.mine >= Math.floor(l.perPersonDaily / 2)) return { ok: false, reason: HALF_USED };
+  if (contactRef && purpose !== 'verify' && s.mine >= l.perPersonDaily) return { ok: false, reason: `This person reached ${l.perPersonDaily} AI calls today` };
   return { ok: true, maxTokens: Math.min(wantOut, roomOut) };
 }
 

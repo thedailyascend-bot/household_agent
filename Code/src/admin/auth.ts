@@ -77,6 +77,19 @@ async function sessionAdmin(req: Request): Promise<{ name: string } | undefined>
 const fails = new Map<string, number[]>();
 const recentFails = (name: string) => (fails.get(name) ?? []).filter((t) => t > Date.now() - LOCK_MINUTES * 60_000);
 
+/** Asks the signed-in admin for their own password again, before an action that cannot be taken back.
+ *  Returns what is wrong, or undefined. Wrong tries count toward the same lock as the sign-in page. */
+export async function passwordRefused(password: unknown): Promise<{ status: 403 | 429; error: string } | undefined> {
+  const name = currentAdmin().slice('admin:'.length);
+  if (recentFails(name).length >= MAX_FAILS) return { status: 429, error: `Too many wrong passwords. Try again in ${LOCK_MINUTES} minutes.` };
+  if (typeof password !== 'string' || !password) return { status: 403, error: 'Enter your password to confirm.' };
+  const a = (await (await getDb()).query<{ password_hash: string }>('select password_hash from admins where name = $1 and disabled_at is null', [name])).rows[0];
+  if (a && await checkPassword(password, a.password_hash)) { fails.delete(name); return undefined; }
+  fails.set(name, [...recentFails(name), Date.now()]);
+  await audit({ actor: `admin:${name}`, action: 'admin.password_check_failed' });
+  return { status: 403, error: 'Wrong password. Try again.' };
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 // Product name on the sign-in page. Placeholder until the brand is chosen: change it here.
 const BRAND = 'Brand Name';

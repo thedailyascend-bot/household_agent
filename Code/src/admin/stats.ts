@@ -2,6 +2,7 @@
 // filter, and the ranking weights the team can change (previewed first, every change logged).
 import express, { type Router } from 'express';
 import { clock } from '../clock.js';
+import { doesSql } from '../members/members.js';
 import { getDb } from '../db/index.js';
 import { categories } from '../members/members.js';
 import { scoreDetails } from '../safety/score.js';
@@ -21,7 +22,7 @@ async function leaderboard(role: ScoreRole, categoryId: number | null, override?
             (select count(*)::int from strikes s where s.member_id = m.id and s.status = 'active' and s.expires_at > $3) as strikes,
             (select count(*)::int from listings g where g.member_id = m.id and g.status = 'active') as listings
      from members m left join categories c on c.id = m.category_id
-     where m.role = $1 and m.status = 'verified' and ($2::int is null or m.category_id = $2)`, [role, categoryId, now])).rows;
+     where m.role = $1 and m.status = 'verified' and ($2::int is null or ${doesSql('m', '$2')})`, [role, categoryId, now])).rows;
   const details = await scoreDetails(db, members.map((m) => Number(m.id)), now, override ? { [role]: override } : undefined);
   const rows = members.map((m) => {
     const d = details.get(Number(m.id))!;

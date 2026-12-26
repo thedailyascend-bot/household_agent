@@ -14,18 +14,13 @@ import { t, type Lang } from '../i18n.js';
 import { referableSql } from '../members/members.js';
 import { send } from '../messaging/outbox.js';
 import { BADGE } from '../privacy/policy.js';
+import { siteBase } from '../website/siteBase.js';
 import { enquire, filesOf, formatPrice, titleOf, type PType, type Purpose } from './listings.js';
 
 export const LINK_DAYS = 7;
 export const KEEP_CHOSEN_DAYS = 7;
 const TOKEN = /^[A-Za-z0-9_-]{24}$/;
 
-// The public address of the house pages: PUBLIC_SITE_URL in production; locally the webhook port the
-// server actually listens on (set at start-up), so a link opens on this computer.
-let localBase = '';
-export function setLocalLinkBase(url: string): void { localBase = url.replace(/\/+$/, ''); }
-/** The public site address (house and profile pages). */
-export const siteBase = () => config.siteUrl || localBase;
 export const linkUrl = (token: string) => `${siteBase()}/h/${token}`;
 
 /** A link for this seeker to this listing (the same one again while it is valid). */
