@@ -5,7 +5,7 @@ import { randomInt } from 'node:crypto';
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
 import { config } from '../config.js';
-import { registerFlow, registerSureText, route, skippable, type Ctx } from '../conversation/router.js';
+import { norm, registerFlow, registerSureText, route, skippable, type Ctx } from '../conversation/router.js';
 import { offer, registerAction } from '../conversation/actions.js';
 import { areaNames } from '../conversation/areas.js';
 import { outsideArea } from '../services/outside.js';
@@ -38,6 +38,7 @@ type Step = 'role' | 'name' | 'birth_year' | 'business' | 'category' | 'location
 const SHOWN: Role[] = ['worker', 'shop', 'job_seeker'];
 
 /** What each role is asked after the year of birth, before the ID check. */
+const EXAMPLE = { plumber: 'ab_plumber', electrician: 'ab_electrician', ac: 'ab_ac', carpenter: 'ab_carpenter', painter: 'ab_painter' } as const satisfies Record<string, TextKey>;
 const ROLE_STEPS: Record<Role, Step[]> = {
   worker: ['category', 'location', 'experience', 'about', 'reference'],
   shop: ['business', 'category', 'location', 'signboard'],
@@ -89,13 +90,17 @@ async function prompt(ctx: Ctx, step: Step, hint?: TextKey): Promise<void> {
     case 'experience':
       return ctx.reply(pre + ctx.t(d.role === 'worker' ? 'ask_experience_worker' : 'ask_experience'));
     case 'about':
-      return ctx.reply(skippable(ctx, pre + ctx.t(d.role === 'worker' ? 'ask_about_worker' : 'ask_about')));
+      if (d.role === 'worker') { // an example from their own trade, not a plumber's for a painter
+        const own = (await getMember(d.memberId))?.category_id, slug = (await categories('service')).find((c) => c.id === own)?.slug;
+        return ctx.reply(skippable(ctx, pre + ctx.t('ask_about_worker', { ex: ctx.t((slug && slug in EXAMPLE ? EXAMPLE[slug as keyof typeof EXAMPLE] : 'ab_plumber')) })));
+      }
+      return ctx.reply(skippable(ctx, pre + ctx.t('ask_about')));
     case 'company_docs':
       return docsMenu(ctx, d.memberId, pre);
     case 'signboard':
       return ctx.reply(pre + ctx.t('ask_signboard'));
     case 'reference':
-      return ctx.reply(hint ? ctx.t(hint) : ctx.t('ask_reference'));
+      return ctx.reply(hint === 'bad_reference' ? ctx.t(hint) : pre + ctx.t('ask_reference')); // bad_reference says it all itself
     case 'id_method':
       return ctx.reply({ kind: 'buttons', text: ctx.t('ask_id_method'), buttons: [
         { id: 'reg:id:photo', title: ctx.t('btn_id_photo') }, { id: 'reg:id:digilocker', title: ctx.t('btn_digilocker') },
@@ -233,6 +238,8 @@ registerAction({
 // question back. Said while joining, none of these is a name, a year or a job.
 const LATER = /^\W*((ok|okay|no|nah|please|pls)[ ,]+)?((i|we) )?(('ll|will|can|want to) )?((do|finish|complete|join|continue|fill|send)( it| this| that)? (later|tomorrow|after some ?time|afterwards)|later|not now|some other time|exit|quit|leave( it)?|stop( it| this| joining)?|cancel( it| this| joining)?|apram|appuram|appram|pinnadi|naalaikku|nalaiku|vendam|vendaam|venam|(enakku )?(vera )?(onnum|ethuvum|edhuvum) vendam|not interested|no thanks|nothing)( sir| madam| please| pannuren| panren)*\W*$|^\W*(பிறகு|அப்புறம்|நாளைக்கு|நிறுத்து)/i;
 const BACK = /^\W*(go )?back\W*$|\bprevious (question|step|one)\b|\b(wrong|mistake)\b.{0,20}\b(name|year|answer|typed?|entered|number|area|place|work|job)\b|\b(name|year|answer|typed|entered)\b.{0,20}\b(wrong|wrongly|mistake)\b|\bchange (my|the) (name|year|birth year|answer)\b|பின்னால்|தவறாக/i;
+/** "ambattur ot" alone is where they live, not who they are (seen live: saved as the name). */
+const isPlace = (text: string): boolean => { const p = findPlace(text), x = norm(text); return !!p && (norm(p.name) === x || p.aliases.some((a) => norm(a) === x)); };
 /** Words of a shop or a job, not of a person's name. */
 const NOT_A_NAME = /\b(jobs?|work|worker|shop|shops|stores?|traders?|enterprises|agency|agencies|electricals?|hardwares?|medicals?|stationer\w*|company|driver|delivery|grocer\w*|provisions?|super ?market|bakery|textiles?|experience|have|don'?t|dont|year|salary|plumber|plumbing|electrician|carpenter|painter|mechanic|need|want|how|what|why|when|hello|thanks?)\b|கடை|வேலை|ணும்$|வேண்டும்/i;
 
@@ -245,13 +252,18 @@ async function firstMissing(m: { id: number; role: Role; full_name: string | nul
     company_docs: m.role === 'employer' && (await docsOf(Number(m.id))).length >= MIN_DOCS };
   return stepsOf(m.role).find((s) => !has[s]) ?? 'id_method';
 }
+/** A saved sign-up goes on at its first open question. False when there is none. */
+export async function continueJoining(ctx: Ctx, memberId?: number): Promise<boolean> {
+  const m = memberId ? await getMember(memberId) : undefined;
+  if (!m || m.status !== 'draft') return false;
+  await ctx.setState('register', 'name', { memberId: Number(m.id), role: m.role });
+  await go(ctx, await firstMissing(m as any), 'reg_welcome_back');
+  return true;
+}
 registerSureText(async (ctx) => {
   if (!/^\W*(continue|resume|finish|complete)( my| the)? (joining|registration|registering|application|form)\W*$|^\W*சேர்வதைத் தொடர/i.test(ctx.text)) return false;
   const last = (await (await getDb()).query<{ id: number }>("select id from members where phone = $1 and status = 'draft' order by updated_at desc limit 1", [ctx.phone])).rows[0];
-  const m = last && (await getMember(Number(last.id)));
-  if (!m) { await ctx.startFlow('register'); return true; }
-  await ctx.setState('register', 'name', { memberId: Number(m.id), role: m.role });
-  await go(ctx, await firstMissing(m as any), 'reg_welcome_back');
+  if (!(await continueJoining(ctx, last && Number(last.id)))) await ctx.startFlow('register');
   return true;
 }, 2);
 
@@ -301,7 +313,7 @@ async function handle(ctx: Ctx): Promise<void> {
 
   switch (step) {
     case 'name':
-      if (NOT_A_NAME.test(text)) return go(ctx, 'name', 'ask_name_person');
+      if (NOT_A_NAME.test(text) || isPlace(text)) return go(ctx, 'name', 'ask_name_person');
       if (text.split(/\s+/).length > 6 || !/^[\p{L}\p{M} .'-]{2,60}$/u.test(text) || !/\p{L}/u.test(text)) return go(ctx, 'name', 'ask_name_again');
       await updateMember(d.memberId, { full_name: text.replace(/\s+/g, ' ') });
       return advance('name');

@@ -286,3 +286,17 @@ test('a job seeker who types the area after the job goes on; "ok thank you" to o
   await text(s, 'ok thank you');
   assert.match(await said(s), /You are welcome/);
 });
+
+test('joining: an area is not a name, the example fits the trade, and "more jobs" goes on with the same sign-up', async () => {
+  const c = await person('Joins Painter');
+  await text(c, 'i am a painter i want to join');
+  await text(c, 'ambattur ot'); assert.match(await said(c), /your own full name/);
+  await text(c, 'Test Kumar'); await text(c, '1990'); await text(c, 'ambattur ot'); await text(c, '5 years');
+  assert.match(await said(c), /best at.*house painting/);
+  await text(c, 'house painting, putty work');
+  assert.match(await said(c), /reference/);
+  await text(c, 'i will do later');
+  await text(c, 'how do i get more jobs');
+  assert.match(await all(c, 2), /reference/);
+  assert.equal((await q("select count(*)::int as n from members where phone = $1", [c]))[0].n, 1, 'no second sign-up');
+});

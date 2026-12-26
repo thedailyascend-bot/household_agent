@@ -158,7 +158,7 @@ test('a worker can share a contact card as the reference (typed still works)', a
   assert.match((await lastOut(w)).body.text, /Share their contact/);
   // A card with a landline or no usable number is refused with a clear hint; the step stays open.
   await say(w, { kind: 'contact', name: 'Office', number: '044 2625 1111' });
-  assert.match((await lastOut(w)).body.text, /share a contact with an Indian mobile number/i);
+  assert.match((await lastOut(w)).body.text, /share the contact of that person \(an Indian mobile number\)/i);
   await say(w, { kind: 'contact', name: 'Selvam (past customer)', number: '+91 90000 90011' });
   assert.equal((await lastOut(w)).body.kind, 'buttons'); // moved on to the ID check
   const m = (await q<any>("select reference_name, reference_phone from members where phone = $1 and role = 'worker'", [w]))[0];

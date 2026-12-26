@@ -5,6 +5,11 @@ import { config } from './config.js';
 export type Lang = 'en' | 'ta';
 
 const en = {
+  ab_plumber: 'pipe leaks, bathroom fittings, motor repair',
+  ab_electrician: 'wiring, fan and light fitting, switch boards',
+  ab_ac: 'AC service, gas filling, not cooling',
+  ab_carpenter: 'door and lock repair, cupboards, beds',
+  ab_painter: 'house painting, putty work, waterproofing',
   sup_welcome: 'You are welcome. If you need anything more, write it here. If all is settled, tap "That is all".',
   av_closed: 'That request is closed now: the customer chose someone else or does not need it any more. Nothing to do from your side. We will ask you for the next one near you.',
   wn_waiting: 'This request is waiting for your answer: {category} near {area}.\n"{what}"\n\nWhen the customer chooses you, you get their number and location here, and you agree the price with them directly. Are you available?',
@@ -161,7 +166,7 @@ const en = {
   card_about: 'Good at: {about}',
   card_about_shop: 'Known for: {about}',
   ask_experience_worker: 'How many years have you done this work? Customers see this, so please send the true number. Send 0 if you are just starting.',
-  ask_about_worker: 'What are you best at? One line, for example: pipe leaks, bathroom fittings, motor repair. Customers see this.',
+  ask_about_worker: 'What are you best at? One line, for example: {ex}. Customers see this.',
   bad_about: 'Please write only the work you do, for example: pipe leaks, bathroom fittings. Phone numbers, links and words like "certified" or "guaranteed" cannot be shown.',
   wk_tip_profile: 'Tip: send MY PROFILE to add your years of experience and what you are best at. Customers see it before they choose.',
   sup_start: 'You can write to our team here. Tell us what you need, in your own words. You can send a photo too.',
@@ -351,7 +356,7 @@ const en = {
   btn_photo_tips: 'Photo tips', btn_other_id: 'Choose another ID', btn_use_digilocker: 'Use DigiLocker',
   id_photo_tips: 'For a clear ID photo:\n• Put the card flat on a table, in good light\n• Keep all four corners inside the photo\n• No glare or blur: the name must be easy to read\n• Aadhaar: use masked Aadhaar from the UIDAI website, or cover the first 8 digits with paper\n\nThen send the photo here (tap 📎 then Camera).',
   ask_reference: 'Give one reference: someone who knows your work (a past customer or employer).\n\nShare their contact (tap 📎 then Contact), or type their name and phone number, like: Ravi 98765 43210',
-  bad_reference: 'Please share a contact with an Indian mobile number, or type a name and a 10-digit phone number, like: Ravi 98765 43210',
+  bad_reference: 'Please share the contact of that person (an Indian mobile number), or type their name and their 10-digit phone number, like: Ravi 98765 43210',
   ask_id_method: 'Now we check your ID. Choose how:',
   btn_id_photo: 'Send ID photo',
   btn_digilocker: 'DigiLocker (demo)',
@@ -822,6 +827,11 @@ const en = {
 };
 
 const ta: Record<keyof typeof en, string> = {
+  ab_plumber: 'குழாய் கசிவு, குளியலறைப் பொருத்துதல், மோட்டார் பழுது',
+  ab_electrician: 'வயரிங், மின்விசிறி, விளக்கு, சுவிட்ச் போர்டு',
+  ab_ac: 'ஏசி சர்வீஸ், கேஸ் நிரப்புதல், குளிர்ச்சி இல்லாமை',
+  ab_carpenter: 'கதவு, பூட்டு பழுது, அலமாரி, கட்டில்',
+  ab_painter: 'வீட்டு பெயிண்டிங், பட்டி வேலை, வாட்டர் ப்ரூஃபிங்',
   sup_welcome: 'நன்றி. வேறு ஏதாவது தேவை என்றால் இங்கே எழுதுங்கள். எல்லாம் சரி என்றால் "இவ்வளவுதான்" என்பதைத் தட்டுங்கள்.',
   av_closed: 'அந்தக் கோரிக்கை இப்போது முடிந்துவிட்டது: வாடிக்கையாளர் வேறொருவரைத் தேர்ந்தெடுத்தார் அல்லது அது இனி தேவையில்லை. நீங்கள் எதுவும் செய்ய வேண்டாம். அடுத்த வேலைக்கு உங்களிடம் கேட்போம்.',
   wn_waiting: 'இந்தக் கோரிக்கை உங்கள் பதிலுக்காகக் காத்திருக்கிறது: {category}, {area}.\n"{what}"\n\nவாடிக்கையாளர் உங்களைத் தேர்ந்தெடுத்தால் அவர்கள் எண்ணும் இடமும் இங்கே வரும்; விலையை அவர்களிடம் நேரடியாகப் பேசிக்கொள்ளலாம். நீங்கள் தயாரா?',
@@ -978,7 +988,7 @@ const ta: Record<keyof typeof en, string> = {
   card_about: 'நன்கு செய்யும் வேலை: {about}',
   card_about_shop: 'கடையின் சிறப்பு: {about}',
   ask_experience_worker: 'இந்த வேலையை எத்தனை ஆண்டுகளாகச் செய்கிறீர்கள்? வாடிக்கையாளர்கள் இதைப் பார்ப்பார்கள், எனவே உண்மையான எண்ணை அனுப்புங்கள். இப்போதுதான் தொடங்குகிறீர்கள் என்றால் 0 அனுப்பவும்.',
-  ask_about_worker: 'எந்த வேலையை மிக நன்றாகச் செய்வீர்கள்? ஒரு வரியில், உதாரணம்: குழாய் கசிவு, குளியலறைப் பொருத்துதல், மோட்டார் பழுது. வாடிக்கையாளர்கள் இதைப் பார்ப்பார்கள்.',
+  ask_about_worker: 'எந்த வேலையை மிக நன்றாகச் செய்வீர்கள்? ஒரு வரியில், உதாரணம்: {ex}. வாடிக்கையாளர்கள் இதைப் பார்ப்பார்கள்.',
   bad_about: 'நீங்கள் செய்யும் வேலையை மட்டும் எழுதுங்கள், உதாரணம்: குழாய் கசிவு, குளியலறைப் பொருத்துதல். தொலைபேசி எண்கள், இணைப்புகள், "certified" போன்ற வார்த்தைகளைக் காட்ட முடியாது.',
   wk_tip_profile: 'குறிப்பு: MY PROFILE அனுப்பி உங்கள் அனுபவ ஆண்டுகளையும், நன்கு செய்யும் வேலையையும் சேர்க்கவும். தேர்ந்தெடுக்கும் முன் வாடிக்கையாளர்கள் இதைப் பார்ப்பார்கள்.',
   sup_start: 'இங்கே எங்கள் குழுவிடம் எழுதலாம். உங்களுக்கு என்ன தேவை என்று உங்கள் வார்த்தைகளில் சொல்லுங்கள். புகைப்படமும் அனுப்பலாம்.',
@@ -1166,7 +1176,7 @@ const ta: Record<keyof typeof en, string> = {
   btn_photo_tips: 'எப்படி எடுப்பது?', btn_other_id: 'வேறு அடையாளம்', btn_use_digilocker: 'DigiLocker',
   id_photo_tips: 'தெளிவான அடையாளப் புகைப்படத்திற்கு:\n• அட்டையை மேசையில் நல்ல வெளிச்சத்தில் வைக்கவும்\n• நான்கு மூலைகளும் படத்தில் தெரிய வேண்டும்\n• ஒளிர்வு அல்லது மங்கல் இல்லாமல், பெயர் எளிதாகப் படிக்கும்படி\n• ஆதார்: UIDAI இணையதளத்தில் இருந்து மறைக்கப்பட்ட ஆதார் பயன்படுத்தவும், அல்லது முதல் 8 இலக்கங்களை காகிதத்தால் மறைக்கவும்\n\nபிறகு புகைப்படத்தை இங்கே அனுப்பவும் (📎 தட்டி Camera).',
   ask_reference: 'உங்கள் வேலையை அறிந்த ஒருவர் (முன்பு வேலை செய்த வாடிக்கையாளர் அல்லது முதலாளி).\n\nஅவரது தொடர்பைப் பகிரவும் (📎 தட்டி Contact), அல்லது பெயரும் எண்ணும் அனுப்பவும், உதாரணம்: Ravi 98765 43210',
-  bad_reference: 'இந்திய மொபைல் எண் உள்ள தொடர்பைப் பகிரவும், அல்லது பெயரும் 10 இலக்க எண்ணும் அனுப்பவும், உதாரணம்: Ravi 98765 43210',
+  bad_reference: 'அந்த நபரின் தொடர்பைப் பகிரவும் (இந்திய மொபைல் எண்), அல்லது அவரது பெயரும் 10 இலக்க எண்ணும் அனுப்பவும், உதாரணம்: Ravi 98765 43210',
   ask_id_method: 'இப்போது உங்கள் அடையாளத்தைச் சரிபார்க்கிறோம். எப்படி என்று தேர்ந்தெடுக்கவும்:',
   btn_id_photo: 'அடையாள புகைப்படம்',
   btn_digilocker: 'DigiLocker (டெமோ)',

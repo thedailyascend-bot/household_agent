@@ -2,7 +2,7 @@
 // join": typed in words, the right steps start at once, with what they said already filled in. Plain rules, no AI.
 import { registerSureText, type Ctx } from '../conversation/router.js';
 import { offer } from '../conversation/actions.js';
-import { chooseRole } from '../flows/register.js';
+import { chooseRole, continueJoining } from '../flows/register.js';
 import { categories, getMemberFor, updateMember } from '../members/members.js';
 import { tradeIn } from '../services/understand.js';
 import { employerOf, seekerOf } from './hire.js';
@@ -74,6 +74,13 @@ registerSureText(async (ctx) => {
   }
   // "I need a plumber job": our own kind of work, so they join as a plumber and get customers' jobs
   if (trade && (joins || job)) { await ctx.reply(ctx.t('join_trade')); await joinAs(ctx, trade); return true; }
+  // "how do i get more jobs" from a worker or shop, also one still joining: about the work they have here, not a second sign-up
+  const own = (await getMemberFor(ctx.phone, 'worker')) ?? (await getMemberFor(ctx.phone, 'shop'));
+  if (own && /\b(more|enough|not getting|no)\b/i.test(text) && !(await readRoles(text.replace(/\b(jobs?|velai|work|vacancy)\b/gi, ' '))).roles.length) {
+    if (own.status === 'verified') { await ctx.reply(ctx.t('cl_more_work')); return true; }
+    if (await continueJoining(ctx, Number(own.id))) return true;
+    if (own.status === 'pending_review') { await chooseRole(ctx, own.role); return true; }
+  }
   const s = await seekerOf(ctx.phone);
   if (s && s.status !== 'draft' && s.status !== 'rejected') return offer(ctx, 'my_job_profile');
   const { roles } = await readRoles(text.replace(/\b(jobs?|velai|work|vacancy)\b/gi, ' '));
