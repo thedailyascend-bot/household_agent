@@ -9,6 +9,8 @@
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit.js';
 import { clock } from '../clock.js';
+import { eveningGone } from './when.js';
+import { sideOf } from './nearby.js';
 import { cleanJob } from './cleanJob.js';
 import { getDb, type Tx } from '../db/index.js';
 import { t, type Lang, type TextKey } from '../i18n.js';
@@ -325,7 +327,7 @@ export async function respond(alertId: number, phone: string, answer: 'available
   const now = clock.now();
   const out = await db.transaction(async (tx) => {
     const a = (await tx.query<any>(
-      `select a.*, m.phone as member_phone, k.ref as member_contact_ref, coalesce(m.business_name, m.full_name) as shown_name,
+      `select a.*, st_y(m.location::geometry) as m_lat, st_x(m.location::geometry) as m_lng, m.phone as member_phone, k.ref as member_contact_ref, coalesce(m.business_name, m.full_name) as shown_name,
               (${referableSql('m')}) as referable
        from alerts a join members m on m.id = a.member_id join contacts k on k.phone = m.phone where a.id = $1 for update of a`,
       [alertId])).rows[0];
@@ -376,7 +378,7 @@ export async function respond(alertId: number, phone: string, answer: 'available
   const askEta = out.r.module === 'service' && !job?.preferred_label && !saidWhen;
   const thanks = noPhoto ? '' : t(wl, tx.thanks);
   if (askEta) {
-    const codes: Array<[string, TextKey]> = job?.urgency === 'now' ? [['h1', 'eta_h1'], ['h2', 'eta_h2'], ['h3', 'eta_h3']] : job?.urgency === 'today' ? [['h1', 'eta_h1'], ['h3', 'eta_h3'], ['eve', 'eta_eve']] : [['h1', 'eta_h1'], ['h3', 'eta_h3'], ['tmrw', 'eta_tmrw']];
+    const codes: Array<[string, TextKey]> = job?.urgency === 'now' ? [['h1', 'eta_h1'], ['h2', 'eta_h2'], ['h3', 'eta_h3']] : job?.urgency === 'today' ? (eveningGone() ? [['h1', 'eta_h1'], ['h2', 'eta_h2'], ['h3', 'eta_h3']] : [['h1', 'eta_h1'], ['h3', 'eta_h3'], ['eve', 'eta_eve']]) : [['h1', 'eta_h1'], ['h3', 'eta_h3'], ['tmrw', 'eta_tmrw']];
     await send(phone, { kind: 'buttons', text: [thanks, t(wl, 'eta_q')].filter(Boolean).join('\n\n'), buttons: codes.map(([c, k]) => ({ id: `eta:${out.a.id}:${c}`, title: t(wl, k) })) });
   } else if (thanks) await tell(phone, tx.thanks);
   // the customer's photo of the problem: sent now, as tapping Available opened WhatsApp's 24-hour window
@@ -385,9 +387,10 @@ export async function respond(alertId: number, phone: string, answer: 'available
   const seeker = await contactOf(out.r.seeker_phone);
   const lang = seeker?.lang ?? 'en';
   const photo = await profilePhotoOf(Number(out.a.member_id)); // the member's own profile photo, if they sent one
+  const side = out.a.m_lat == null ? undefined : sideOf(Number(out.a.m_lat), Number(out.a.m_lng), lang); // the area and its landmark, never their street
   await send(out.r.seeker_phone, {
     kind: 'buttons',
-    text: t(lang, tx.available, { name: out.a.shown_name, distance: dist(out.a.distance_m), category: midSentence(await categoryName(out.r.category_id, lang)), card: await cardOf(Number(out.a.member_id), lang, Number(out.r.category_id)) }),
+    text: t(lang, tx.available, { name: out.a.shown_name, distance: dist(out.a.distance_m), side: side ? `, ${t(lang, 'side_line', side)}` : '', category: midSentence(await categoryName(out.r.category_id, lang)), card: await cardOf(Number(out.a.member_id), lang, Number(out.r.category_id)) }),
     buttons: [{ id: `job:pick:${out.a.id}`, title: t(lang, 'btn_choose') }],
     ...(photo ? { headerImage: photo } : {}),
   }, { aboutRef: out.a.member_contact_ref });
@@ -395,7 +398,7 @@ export async function respond(alertId: number, phone: string, answer: 'available
 
 // ---- assignment ----
 /** Manual pick (seekerPhone + alertId) or automatic (neither): exactly one of them wins. */
-export async function assign(requestId: number, pick?: { alertId: number; seekerPhone: string }): Promise<void> {
+export async function assign(requestId: number, pick?: { alertId: number; seekerPhone: string }): Promise<boolean> {
   const db = await getDb();
   const now = clock.now();
   const out = await db.transaction(async (tx) => {
@@ -428,8 +431,8 @@ export async function assign(requestId: number, pick?: { alertId: number; seeker
       reason: pick ? 'seeker_choice' : 'auto_highest_ranked', data: { member: chosen.member_ref, round: chosen.round } }, tx);
     return { kind: 'assigned' as const, r, memberId: Number(chosen.member_id), others, auto: !pick, billing };
   });
-  if (!out) return;
-  if (out.kind === 'retry') return runRound(out.r.id, out.r.round);
+  if (!out) return false;
+  if (out.kind === 'retry') { await runRound(out.r.id, out.r.round); return true; }
   await shareDetails(out.r, out.memberId, out.auto);
   await afterRelease(out.r, out.memberId, out.billing);
   // The always-visible report button (PDF p4, gate 2).
@@ -440,6 +443,7 @@ export async function assign(requestId: number, pick?: { alertId: number; seeker
   }
   for (const o of out.others) await tell(o.phone, TEXT[out.r.module].notChosen);
   await isSettled(out.r.seeker_phone);
+  return true;
 }
 
 /** Only now do both sides get each other's name, number and location. */

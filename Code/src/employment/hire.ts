@@ -9,6 +9,7 @@ import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
 import { t, type Lang } from '../i18n.js';
 import { registerChoice, registerCommand, registerFlow, registerSureText, type Ctx } from '../conversation/router.js';
+import { seenUpTo } from '../conversation/turn.js';
 import { PROBE, registerAction } from '../conversation/actions.js';
 import { chooseRole } from '../flows/register.js';
 import { referableSql, type Member } from '../members/members.js';
@@ -362,6 +363,7 @@ registerAction({
   name: 'job_looking',
   needs: 'text',
   about: 'Job seeker: they got a job / are not looking now (value "off"), or are looking for work again (value "on").',
+  rule: (t) => /\b(got|found|joined|selected (for|in)|placed in) (a |an |one |another |new |the |some |my )*(job|work|velai|company)\b|\bnot looking (for (a |any )?(job|work)|now|any ?more)\b|வேலை கிடைத்து/i.test(t) && !/[?？]|\b(not|never|haven'?t|didn'?t) (yet )?(got|found|get|find)\b/i.test(t),
   order: 31,
   plan: async (ctx, value) => {
     if (!(await seekerOf(ctx.phone))) return null;
@@ -398,7 +400,7 @@ registerAction({
 // "driver" typed right under the Jobs question: a kind of job, not a service for the home. Looking or hiring is asked.
 registerSureText(async (ctx) => {
   if (ctx.state.flow || ctx.text.split(/\s+/).length > 3) return false;
-  const last = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [ctx.phone])).rows[0]?.body;
+  const last = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' and kind <> 'audio' and id < $2 order by id desc limit 1", [ctx.phone, seenUpTo(ctx.phone)])).rows[0]?.body;
   if (!JSON.stringify(last ?? '').includes('jobs:join:job_seeker')) return false;
   const role = (await readRoles(ctx.text)).roles[0];
   if (!role) return false;

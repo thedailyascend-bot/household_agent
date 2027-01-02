@@ -200,7 +200,7 @@ test('an unclear photo: asked for a new one, twice at most, and they can ask for
   seen = { selfie: { fingers: 9 } };
   const s = await join(); await sendIt(s);
   const code = (await member(s)).liveness_code;
-  assert.match((await last(s)).text, new RegExp(`holding up ${code} fingers`));
+  assert.match((await last(s)).text, new RegExp(`holding up ${code} fingers?\\b`));
   seen = {};
   await photo(s); await sendIt(s);
   assert.equal((await member(s)).status, 'verified');

@@ -68,6 +68,34 @@ export function parsePrice(text: string): number | undefined {
   return v > 0 && v < 1e11 ? v : undefined;
 }
 
+const UNITS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, eighteen: 18 };
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const AROUND = /\b(?:around|about|approx(?:imately)?|up ?to|under|below|max(?:imum)?|less than|within|between|from|to|and|or|rs|rupees?|inr|per month|a month|monthly|month|pm|only|negotiable|nego|sir|madam|my|our|budget|rent|price|is|its|i|we|can|pay|ok|okay|near|the|not|no|more|than)\b|[₹\/.,\-–+~]/g;
+/** An amount as people say it when we ask for one: "around 15k", "15 to 20k" (the most they can pay), "fifteen thousand".
+ *  A small number alone is thousands for rent and lakhs for a sale: nobody means a rent of 15 rupees. */
+export function readAmount(text: string, purpose?: Purpose): number | undefined {
+  const s = text.toLowerCase().replace(/\s*(?:ஆயிரம்|\baayiram\b|\bayiram\b)/g, 'k').replace(/\s*(?:லட்சம்|லட்சத்)/g, ' lakh').replace(/\s*கோடி/g, ' crore').replace(new RegExp(`\\b(${Object.keys(TENS).join('|')})[ -]?(${Object.keys(UNITS).slice(0, 9).join('|')})?\\b`, 'g'), (_m, a, b) => String(TENS[a]! + (UNITS[b] ?? 0)))
+    .replace(new RegExp(`\\b(${Object.keys(UNITS).join('|')})\\b`, 'g'), (w) => String(UNITS[w]));
+  const AMOUNT = /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|l|crores?|cr)?(?![\p{L}\d])/gu;
+  const all = [...s.matchAll(AMOUNT)];
+  if (!all.length || all.length > 2 || s.replace(AMOUNT, ' ').replace(AROUND, ' ').trim()) return undefined;
+  const last = all.at(-1)!, n = Number(last[1]!.replace(/,/g, ''));
+  if (!last[2] && n < 1000 && purpose) {
+    if (purpose === 'rent' ? n < 2 : n < 10) return undefined; // "1" says nothing: asked again
+    if (purpose === 'sale') return n * 1e5;
+    if (n < 100) return n * 1000;
+  }
+  return parsePrice(`${n}${last[2] ?? ''}`);
+}
+
+/** "900 sqft approx", "about 900", "2 grounds", "5 cents": square feet. */
+export function readSize(text: string): number | undefined {
+  const m = /^(?:\W|\b(?:about|around|approx(?:imately)?|nearly|it is|its|size|is)\b)*(\d[\d,]*(?:\.\d+)?)\s*(sq\.?\s*(?:ft|feet|foot)\.?|square\s*(?:ft|feet|foot)|sqft|sft|feet|ft|சதுர அடி|grounds?|cents?|acres?)?(?:\W|\b(?:about|approx(?:imately)?|only|sir|madam|super|built|builtup|up|area|carpet)\b)*$/i.exec(text.trim());
+  if (!m) return undefined;
+  const unit = (m[2] ?? '').toLowerCase(), n = Math.round(Number(m[1]!.replace(/,/g, '')) * (unit.startsWith('ground') ? 2400 : unit.startsWith('cent') ? 435.6 : unit.startsWith('acre') ? 43560 : 1));
+  return n > 0 && n <= 1e7 ? n : undefined;
+}
+
 export function titleOf(l: Pick<Listing, 'purpose' | 'ptype' | 'bhk'>, lang: Lang): string {
   const kind = t(lang, `type_${l.ptype}` as TextKey);
   return `${l.bhk ? `${l.bhk === 4 ? '4+' : l.bhk} BHK ` : ''}${kind} · ${t(lang, l.purpose === 'rent' ? 'for_rent' : 'for_sale')}`;

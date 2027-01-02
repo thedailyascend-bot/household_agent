@@ -68,6 +68,12 @@ function build() {
     /** Rupees per US dollar, for showing AI costs in rupees (the API bills in US$). */
     usdToInr: Number(str('USD_TO_INR', '88')) || 88,
   },
+  /** Speech (Azure Speech, free plan): voice notes are heard, and answered by voice too. Off until the key is set. */
+  voice: {
+    apiKey: str('AZURE_SPEECH_KEY'),
+    /** Where the Speech resource was created. */
+    region: str('AZURE_SPEECH_REGION', 'centralindia').toLowerCase().replace(/[^a-z0-9]/g, '') || 'centralindia',
+  },
   razorpay: {
     keyId: str('RAZORPAY_KEY_ID'),
     keySecret: str('RAZORPAY_KEY_SECRET'),

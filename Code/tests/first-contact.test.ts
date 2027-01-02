@@ -1,4 +1,4 @@
-// First contact: "hi" -> English / Tamil buttons -> a short notice in that language with the policy link for that
+// First contact: "hi" -> English / Tamil buttons -> "What do you need?" -> once they said it, a short notice in that language with the policy link for that
 // language -> I agree / I don't agree. A first message that is a real question skips the language buttons (its
 // language is read from the words), and the question is answered once they agree; never before, never on a decline.
 Object.assign(process.env, {
@@ -65,6 +65,13 @@ test('choosing Tamil: the short notice in Tamil with the Tamil policy link and T
   const p = await newPhone('Tamil picker');
   await text(p, 'hi');
   await tap(p, 'consent:lang:ta');
+  assert.match((await lastOut(p)).text, /சொல்லுங்கள், இன்று/); // the menu: what do you need?
+  await tap(p, 'sup:start');
+  const s0 = await lastOut(p);
+  assert.match(s0.text, /^தொடங்கும் முன்/);
+  assert.ok([...s0.text].length < 260, 'two short lines');
+  assert.deepEqual(s0.buttons.map((b: any) => [b.id, b.title]), [['consent:yes:ta', 'ஒப்புக்கொள்கிறேன்'], ['consent:no:ta', 'வேண்டாம்'], ['consent:more:ta', 'மேலும் படிக்க']]);
+  await tap(p, 'consent:more:ta'); // the full notice, in Tamil
   const n = await lastOut(p);
   assert.match(n.text, /தொடங்கும் முன்/);
   assert.match(n.text, /https:\/\/example\.in\/privacy\/ta/);
@@ -79,26 +86,82 @@ test('choosing Tamil: the short notice in Tamil with the Tamil policy link and T
   const log = await q<any>("select data from audit_log where action = 'consent.given' and subject_ref = $1", [c.ref]);
   assert.equal(log.length, 1);
   assert.equal(log[0].data.lang, 'ta');
-  const menu = await lastOut(p);
-  assert.ok(menu.sections, 'the menu follows');
-  assert.match(menu.text, /வணக்கம்/);
+  assert.deepEqual(ids(await lastOut(p)), ['sup:end'], 'what they chose goes on');
+  await tap(p, 'sup:end');
   // Later messages stay in Tamil.
   await text(p, 'hi');
-  assert.match((await lastOut(p)).text, /வணக்கம்/);
+  assert.match((await lastOut(p)).text, /வணக்கம்!/);
 });
 
 test('choosing English: the short notice in English with the English policy link', async () => {
   const p = await newPhone('English picker');
   await text(p, 'hello');
   await tap(p, 'consent:lang:en');
+  assert.match((await lastOut(p)).text, /what do you need today\?|everything we can do/);
+  await text(p, 'need a plumber');
   const n = await lastOut(p);
-  assert.match(n.text, /before we start/);
-  assert.match(n.text, /Privacy policy and terms: https:\/\/example\.in\/privacy\n/);
+  assert.match(n.text, /^Before we start: [^\n]+We never sell your data\.\n\nIf you are 18 or older[^\n]+tap I agree\.$/);
+  assert.ok(n.text.length < 260, 'two short lines');
+  await text(p, 'read more'); // typed or tapped: the full notice, and the need still waits
+  const full = await lastOut(p);
+  assert.deepEqual(full.buttons.map((b: any) => b.id).join(), 'consent:yes:en,consent:no:en');
+  assert.match(full.text, /year of birth, ID photo and selfie[\s\S]*DELETE MY DATA[\s\S]*GRIEVANCE[\s\S]*Data Protection Board of India/);
+  assert.match(full.text, /Privacy policy and terms: https:\/\/example\.in\/privacy\n/);
   assert.doesNotMatch(n.text, /\/privacy\/ta|[஀-௿]/);
-  assert.deepEqual(ids(n), ['consent:yes:en', 'consent:no:en']);
+  assert.deepEqual(ids(n), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
   await tap(p, 'consent:yes:en');
   assert.equal((await q('select lang from contacts where phone = $1', [p]))[0].lang, 'en');
-  assert.ok((await lastOut(p)).sections, 'the menu follows');
+  assert.equal((await state(p)).flow, 'service', 'their need goes on');
+});
+
+test('hi, English, Find a worker, Plumber: the notice comes only then, and the plumber question follows I agree', async () => {
+  const p = await newPhone('Step by step');
+  const asked = async () => ids(await lastOut(p)).includes('consent:yes:en');
+  await text(p, 'hi'); assert.equal(await asked(), false);
+  await tap(p, 'consent:lang:en'); assert.equal(await asked(), false);
+  await text(p, 'ok'); assert.equal(await asked(), false, 'no need in it');
+  await tap(p, 'menu:service'); assert.equal(await asked(), false);
+  assert.match((await lastOut(p)).text, /What needs to be done at home\?/, 'asked in words, no list');
+  const plumber = { id: `svc:cat:${(await q<any>("select id from categories where slug = 'plumber'"))[0].id}` };
+  await tap(p, plumber.id); assert.equal(await asked(), true);
+  assert.equal((await q('select consent_version from contacts where phone = $1', [p]))[0].consent_version, null);
+  await tap(p, 'consent:yes:en');
+  assert.match((await lastOut(p)).text, /Plumber, sure\. What is the problem/);
+});
+
+test('an item typed at "What item do you need?" is taken as that item after I agree; job, house and joining choices the same', async () => {
+  const p = await newPhone('Item step');
+  await text(p, 'hi'); await tap(p, 'consent:lang:en'); await tap(p, 'menu:shop');
+  assert.match((await lastOut(p)).text, /What do you need\? The size or number/);
+  await text(p, 'steel hooks');
+  assert.deepEqual(ids(await lastOut(p)), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
+  await tap(p, 'consent:yes:en');
+  const s = await state(p);
+  assert.equal(s.flow, 'service'); assert.equal(s.data.module, 'shop'); assert.match(JSON.stringify(s.data), /steel hooks/);
+
+  for (const [menu, choice, then] of [['menu:register', 'reg:role:worker', /full name/], ['menu:property', 'prop:go:rent', /./], ['menu:jobs', 'jobs:join:job_seeker', /./]] as [string, string, RegExp][]) {
+    const x = await newPhone(`Step ${menu}`);
+    await text(x, 'hi'); await tap(x, 'consent:lang:en'); await tap(x, menu);
+    assert.ok(!ids(await lastOut(x)).includes('consent:yes:en'), menu);
+    assert.ok(JSON.stringify(await lastOut(x)).includes(choice), `${menu}: ${JSON.stringify(await lastOut(x))}`);
+    await tap(x, choice);
+    if (choice === 'prop:go:rent') { // only opens the question: the notice comes after their answer
+      assert.match((await lastOut(x)).text, /What are you looking for/); await text(x, '2 bhk flat');
+    }
+    assert.deepEqual(ids(await lastOut(x)), ['consent:yes:en', 'consent:no:en', 'consent:more:en'], choice);
+    assert.equal((await q('select 1 from members where phone = $1', [x])).length, 0, 'nothing saved before I agree');
+    await tap(x, 'consent:yes:en');
+    assert.match((await lastOut(x)).text, then);
+    assert.ok(!(await lastOut(x)).text.includes('what do you need today?'), `${choice} goes on`);
+  }
+});
+
+test('something we do not have: said at once, with the menu, and no notice', async () => {
+  const p = await newPhone('Not offered');
+  await text(p, 'need a plumber in Coimbatore');
+  assert.deepEqual(ids(await lastOut(p)), ['nav:menu']);
+  await tap(p, 'nav:menu');
+  assert.match((await lastOut(p)).text, /what do you need today\?|everything we can do/);
 });
 
 test('a first question in English: no language buttons, English notice, and the question is answered after I agree', async () => {
@@ -106,8 +169,8 @@ test('a first question in English: no language buttons, English notice, and the 
   await text(p, 'pipe leak in kitchen, need plumber today');
   const out = await outs(p);
   assert.equal(out.length, 1, 'only the notice');
-  assert.match(out[0].text, /before we start/);
-  assert.deepEqual(ids(out[0]), ['consent:yes:en', 'consent:no:en']);
+  assert.match(out[0].text, /^Before we start/);
+  assert.deepEqual(ids(out[0]), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
   assert.equal(await state(p).then((s) => s?.flow), 'consent'); // nothing started before consent
   assert.equal((await q('select 1 from requests where seeker_phone = $1', [p])).length, 0);
   await tap(p, 'consent:yes:en');
@@ -122,8 +185,7 @@ test('a first question in Tamil: Tamil notice with the Tamil link, and the quest
   const out = await outs(p);
   assert.equal(out.length, 1, 'only the notice');
   assert.match(out[0].text, /தொடங்கும் முன்/);
-  assert.match(out[0].text, /\/privacy\/ta/);
-  assert.deepEqual(ids(out[0]), ['consent:yes:ta', 'consent:no:ta']);
+  assert.deepEqual(ids(out[0]), ['consent:yes:ta', 'consent:no:ta', 'consent:more:ta']);
   await tap(p, 'consent:yes:ta');
   assert.equal((await state(p)).flow, 'service');
   assert.match((await lastOut(p)).text, /[஀-௿]/);
@@ -133,8 +195,9 @@ test('a first question in Tanglish: straight to the notice, Tamil one tap away; 
   const p = await newPhone('Tanglish asker');
   await text(p, 'pipe leak, plumber venum today');
   assert.deepEqual(ids(await lastOut(p)), ['consent:yes:en', 'consent:no:en', 'consent:lang:ta']);
+  assert.match((await lastOut(p)).text, /\n\nRead more: https:\/\/example\.in\/privacy$/, 'no room for a fourth button: a link');
   await text(p, 'hi'); // a greeting while the notice waits: one short line with the buttons; the question is not replaced
-  assert.deepEqual(ids(await lastOut(p)), ['consent:yes:en', 'consent:no:en']);
+  assert.deepEqual(ids(await lastOut(p)), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
   await tap(p, 'consent:yes:en');
   assert.equal((await state(p)).flow, 'service');
 });
@@ -143,7 +206,9 @@ test('typing a language name before consent picks it, like the buttons', async (
   const p = await newPhone('Types tamil');
   await text(p, 'hi');
   await text(p, 'tamil');
-  assert.deepEqual(ids(await lastOut(p)), ['consent:yes:ta', 'consent:no:ta']);
+  assert.match((await lastOut(p)).text, /சொல்லுங்கள், இன்று/);
+  await text(p, 'பிளம்பர் வேண்டும்');
+  assert.deepEqual(ids(await lastOut(p)), ['consent:yes:ta', 'consent:no:ta', 'consent:more:ta']);
 });
 
 test("I don't agree: the question is not answered, everything about them is deleted", async () => {
@@ -169,7 +234,7 @@ test('an old language button tapped after agreeing just switches the language', 
   await text(p, 'hi'); await tap(p, 'consent:lang:en'); await tap(p, 'consent:yes:en');
   await tap(p, 'consent:lang:ta');
   assert.equal((await q('select lang, consent_version from contacts where phone = $1', [p]))[0].lang, 'ta');
-  assert.match((await lastOut(p)).text, /வணக்கம்/);
+  assert.match((await lastOut(p)).text, /சொல்லுங்கள், இன்று/);
 });
 
 // ---- everything said in the first message: the result at once, the real search after I agree ----
@@ -192,7 +257,7 @@ test('a complete first message, misspelt: the number of verified plumbers comes 
   assert.equal(out.length, 2);
   assert.match(out[0].text, /2 ID-verified people near Ambattur for: Plumber/);
   assert.doesNotMatch(out[0].text, /First Plumber|Second Plumber|\d{6,}/, 'a count only, no names or numbers');
-  assert.deepEqual(ids(out[1]), ['consent:yes:en', 'consent:no:en']);
+  assert.deepEqual(ids(out[1]), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
   assert.equal((await q('select 1 from requests where seeker_phone = $1', [p])).length, 0);
   assert.equal((await outs(w)).length, before, 'nobody is asked before I agree');
   await tap(p, 'consent:yes:en');
@@ -219,7 +284,7 @@ test('Tanglish: the result comes at once, and again in Tamil if they pick it', a
   assert.match(out[0].text, /2 ID-verified people near Ambattur/);
   assert.deepEqual(ids(out[1]), ['consent:yes:en', 'consent:no:en', 'consent:lang:ta']);
   await tap(p, 'consent:lang:ta');
-  assert.deepEqual(ids(await lastOut(p)), ['consent:yes:ta', 'consent:no:ta']);
+  assert.deepEqual(ids(await lastOut(p)), ['consent:yes:ta', 'consent:no:ta', 'consent:more:ta']);
 });
 
 test('none nearby, a shop item, and a house: each says what there is', async () => {

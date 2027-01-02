@@ -92,7 +92,7 @@ async function seed(fresh: boolean): Promise<void> {
     for (const p of PEOPLE) {
       const { phone } = await post('/sim/api/phones', { name: p.name.split(' ')[0] });
       await say(phone, { kind: 'text', text: 'hi' }); // -> English / Tamil buttons
-      await say(phone, { kind: 'choice', id: 'consent:lang:en', title: 'English' }); // -> the short notice in English
+      await say(phone, { kind: 'choice', id: 'consent:lang:en', title: 'English' }); // -> what do you need?
       await say(phone, { kind: 'choice', id: 'consent:yes:en', title: 'I agree' });
       await say(phone, { kind: 'choice', id: 'menu:register', title: 'Join' });
       await say(phone, { kind: 'choice', id: `reg:role:${p.role}`, title: p.role });

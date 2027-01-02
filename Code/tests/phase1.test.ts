@@ -47,19 +47,26 @@ async function until(check: () => Promise<boolean>, ms = 3000) {
 
 let sim = '';
 
-test('simulator: "hi" gets the language buttons, then the privacy notice, then the main menu', async () => {
+test('simulator: "hi" gets the language buttons, then the main menu; the privacy notice follows once they said what they need', async () => {
   const c = await (await post(`${local}/sim/api/phones`, { name: 'Test customer' })).json();
   sim = c.phone;
   assert.match(sim, /^9190000\d{5}$/);
   await say(sim, { kind: 'text', text: 'hi' });
   assert.deepEqual((await lastOut(sim)).body.buttons.map((b: any) => b.id), ['consent:lang:en', 'consent:lang:ta']);
   await say(sim, { kind: 'choice', id: 'consent:lang:en', title: 'English' });
-  assert.deepEqual((await lastOut(sim)).body.buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en']);
-  await say(sim, { kind: 'choice', id: 'consent:yes:en', title: 'I agree' });
   const m = await lastOut(sim);
-  assert.equal(m.kind, 'list');
-  assert.deepEqual(m.body.sections[0].rows.map((r: any) => r.id), ['menu:service', 'menu:shop', 'menu:property', 'menu:jobs', 'menu:register', 'sup:start', 'lang:ta']);
+  assert.equal(m.kind, 'buttons', 'an open question, not a list');
+  assert.deepEqual(m.body.buttons.map((b: any) => b.id), ['menu:service', 'menu:shop', 'menu:property']);
+  await say(sim, { kind: 'text', text: 'menu' }); // asked for: everything
+  assert.deepEqual((await lastOut(sim)).body.sections[0].rows.map((r: any) => r.id), ['menu:service', 'menu:shop', 'menu:property', 'menu:jobs', 'menu:register', 'sup:start', 'lang:ta']);
   assert.equal(m.status, 'sent');
+  await say(sim, { kind: 'choice', id: 'menu:service', title: 'Find a worker' });
+  assert.match((await lastOut(sim)).body.text, /What needs to be done at home/);
+  await say(sim, { kind: 'text', text: 'plumber' });
+  assert.deepEqual((await lastOut(sim)).body.buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
+  await say(sim, { kind: 'choice', id: 'consent:yes:en', title: 'I agree' });
+  assert.match((await lastOut(sim)).body.text, /^Got it: Plumber/, 'what they typed goes on');
+  await say(sim, { kind: 'choice', id: 'nav:menu', title: 'Menu' });
 });
 
 test('menu choice for a flow not built yet says so', async () => {
@@ -69,14 +76,14 @@ test('menu choice for a flow not built yet says so', async () => {
 
 test('TAMIL switches language; unknown text gets a question that helps, never "did not understand"', async () => {
   await say(sim, { kind: 'text', text: 'TAMIL' });
-  assert.match((await lastOut(sim)).body.text, /வணக்கம்/);
+  assert.match((await lastOut(sim)).body.text, /சொல்லுங்கள், இன்று/);
   assert.equal((await getContact(sim))?.lang, 'ta');
   await say(sim, { kind: 'text', text: 'ENGLISH' });
   await say(sim, { kind: 'text', text: 'asdfgh' });
   const m = (await lastOut(sim)).body;
   assert.match(m.text, /What do you need help with/);
   assert.doesNotMatch(m.text, /did not understand|Sorry/);
-  assert.equal(m.sections[0].rows.length, 6);
+  assert.deepEqual(m.buttons.map((b: any) => b.id), ['clr:service', 'clr:shop', 'menu:property']);
 });
 
 test('WhatsApp limits are enforced for every channel', async () => {

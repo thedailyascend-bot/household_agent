@@ -14,6 +14,7 @@ import { after, before, test } from 'node:test';
 const { startServer } = await import('../src/server.js');
 const { getDb } = await import('../src/db/index.js');
 const { cancelJobs } = await import('../src/jobs/queue.js');
+const { bareEta } = await import('../src/flows/workerSays.js');
 
 let app: Awaited<ReturnType<typeof startServer>>;
 let base = '';
@@ -230,6 +231,29 @@ test('the worker says when they can reach, and the customer sees it', async () =
   await text(a.phone, 'on the way');
   if (/Which customer/.test(await said(a.phone))) await text(a.phone, 'Wants A Time');
   assert.match(await said(c), /on the way/);
+});
+
+test('asked when they can reach, a worker can type the time in the chat in their own way', async () => {
+  const c = await person('Types A Time');
+  await text(c, 'need plumber in ambattur ot today');
+  const a = (await alertsOf((await reqs(c)).at(-1).id))[0]!;
+  await tap(a.phone, `job:avail:${a.id}`);
+  assert.match((await outs(a.phone, 2)).map((m) => m.text ?? '').join(), /type here the time you can be there, like 5:30 pm/);
+  const eta = async () => (await q<any>('select eta from alerts where id = $1', [a.id]))[0].eta;
+  await text(a.phone, '4:30');
+  assert.match(String(await eta()), /4:30 pm$/);
+  assert.match(await said(c), /can reach you by .*4:30 pm/);
+  await text(a.phone, 'மாலை 5:30 மணி');
+  assert.match(String(await eta()), /5:30 pm$/);
+});
+
+test('a bare time is the next one in working hours', () => {
+  const now = new Date('2027-01-02T08:08:00Z'); // 1:38 pm in India
+  assert.equal(bareEta('5', now), 'Sat 2 Jan, 5:00 pm');
+  assert.equal(bareEta('8.30', now), 'Sat 2 Jan, 8:30 pm');
+  assert.equal(bareEta('17:30', now), 'Sat 2 Jan, 5:30 pm');
+  assert.equal(bareEta('10:30', now), 'Sun 3 Jan, 10:30 am');
+  assert.equal(bareEta('45', now), undefined);
 });
 
 test('"stop messaging me" is kept: no follow-up is sent; it still answers', async () => {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { config } from '../config.js';
 import { closeDb, getDb } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
+import { VOICES } from '../services/voice.js';
 
 // LATER = key deliberately added later; does not fail the check.
 type Result = { name: string; status: 'OK' | 'LATER' | 'FAIL'; detail: string };
@@ -39,6 +40,16 @@ async function checkAnthropic(): Promise<Result> {
   const r = await getJson(`https://api.anthropic.com/v1/models/${a.model}`, { 'x-api-key': a.apiKey, 'anthropic-version': '2023-06-01' });
   if (!r.ok) return { name: 'Anthropic', status: 'FAIL', detail: `HTTP ${r.status} ${r.body?.error?.message ?? ''}` };
   return { name: 'Anthropic', status: 'OK', detail: `model ${r.body.id} available` };
+}
+
+/** Asks only for the list of voices, which uses none of the free amount. */
+async function checkVoice(): Promise<Result> {
+  const name = 'Voice (Azure)';
+  if (!config.voice.apiKey) return missing(name, ['AZURE_SPEECH_KEY']);
+  const r = await getJson(`https://${config.voice.region}.tts.speech.microsoft.com/cognitiveservices/voices/list`, { 'Ocp-Apim-Subscription-Key': config.voice.apiKey });
+  if (!r.ok) return { name, status: 'FAIL', detail: `HTTP ${r.status}: check the key, and that the region is the one of the Speech resource (${config.voice.region})` };
+  const gone = Object.values(VOICES).filter((v) => !(r.body as any[]).some((x) => x.ShortName === v));
+  return gone.length ? { name, status: 'FAIL', detail: `voice not found in ${config.voice.region}: ${gone.join(', ')}` } : { name, status: 'OK', detail: `key accepted in ${config.voice.region}, Tamil and English voices found` };
 }
 
 async function checkRazorpay(): Promise<Result> {
@@ -77,7 +88,7 @@ async function checkStorage(): Promise<Result> {
   return { name: 'Supabase storage', status: 'OK', detail: `${Array.isArray(r.body) ? r.body.length : 0} bucket(s)` };
 }
 
-const checks = [checkMeta, checkAnthropic, checkRazorpay, checkDatabase, checkStorage];
+const checks = [checkMeta, checkAnthropic, checkVoice, checkRazorpay, checkDatabase, checkStorage];
 const results = await Promise.all(checks.map((c) => c().catch((e: any): Result => ({ name: c.name.replace('check', ''), status: 'FAIL', detail: e.message }))));
 
 console.log(`\n${config.agentName} - ${config.launchArea} - setup check\n`);

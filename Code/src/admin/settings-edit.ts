@@ -77,6 +77,13 @@ export const SECTIONS: { id: string; title: string; description: string; fields:
     ],
   },
   {
+    id: 'voice', title: 'Voice notes (Azure Speech)', description: 'Optional, free plan. Listens to voice notes in Tamil and English, asks "is this correct?", and answers in writing and by voice. Until a key is set, people are asked to type.',
+    fields: [
+      { key: 'AZURE_SPEECH_KEY', label: 'Azure Speech key', secret: true, help: 'portal.azure.com → your Speech resource (pricing tier Free F0) → Keys and Endpoint → KEY 1.', check: len(300) },
+      { key: 'AZURE_SPEECH_REGION', label: 'Azure region', placeholder: 'centralindia', help: 'The Location/Region shown next to the key. Empty: centralindia.', check: (v) => (!v || /^[a-z0-9]{3,30}$/.test(v) ? null : 'Small letters without spaces, e.g. centralindia.') },
+    ],
+  },
+  {
     id: 'payments', title: 'Payments (Razorpay test mode)', description: 'Only needed once billing is switched on. Test keys only.',
     fields: [
       { key: 'RAZORPAY_KEY_ID', label: 'Key ID', placeholder: 'rzp_test_…', check: (v) => (!v || v.startsWith('rzp_test_') ? null : 'Only test keys (starting rzp_test_) are allowed here.') },

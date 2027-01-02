@@ -97,7 +97,7 @@ const privacy = () => layout('/privacy', 'Privacy policy', `
 and your rights under India's Digital Personal Data Protection Act, 2023. You see a short version in the chat before anything else. Until you tap "I agree" we keep only your number and messages,
 deleted after ${RETENTION.unconsentedDays} days if you never answer.</p>
 <h2>What we keep</h2>
-<ul><li>Everyone: your phone number, your messages (also what you write to our support team), and any location you share.</li>
+<ul><li>Everyone: your phone number, your messages and voice notes (also what you write to our support team), and any location you share.</li>
 <li>Members (workers, shops, brokers, house owners): also your name, year of birth, ID photo and selfie, your trade or shop details, and listings and photos you send. Workers and shops: customers see your name, profile photo, stars, number of jobs, years of experience and the line about what you do best.</li>
 <li>Job seekers: also the jobs you want, your experience and the line about you. Approved companies looking for those jobs nearby see your name, photo, jobs, experience and area (never your exact place); your phone number goes to a company only when you say yes to it, and you are told each time your profile is sent to a new company.</li>
 <li>Companies that hire: also the company name, the company certificates you send (kept privately, seen only by our team) and the office location.</li>
@@ -110,7 +110,7 @@ deleted after ${RETENTION.unconsentedDays} days if you never answer.</p>
 <ul><li>Before a match, others see only your area.</li>
 <li>After a match, your name, number and location are shared with the other side of that match only.</li>
 <li>Our admins, who must sign in, and every time they open a person's details it is recorded.</li>
-<li>Service providers who run it for us: WhatsApp (Meta) to carry messages, the payment company for payments, our hosting provider, and — once it is switched on — an AI service (Anthropic) that helps understand messages and, for workers and shops who are joining, helps check the ID photo, selfie, shop photo and profile photo.</li>
+<li>Service providers who run it for us: WhatsApp (Meta) to carry messages, the payment company for payments, our hosting provider, and — once it is switched on — an AI service (Anthropic) that helps understand messages and, for workers and shops who are joining, helps check the ID photo, selfie, shop photo and profile photo, and a speech service (Microsoft Azure) that turns voice notes into text and our replies into speech.</li>
 <li>Where the law requires it.</li></ul>
 <h2>Checking ID</h2>
 <p>Members send a photo of an ID document and a selfie; one of our admins compares them and approves or rejects. For workers and shops,
@@ -123,7 +123,7 @@ ${RETENTION.idPhotosAfterDecisionDays} days after the decision; only the result 
 <tr><td>ID and selfie photos, and the proof a worker sends for a second kind of work, after the decision</td><td>${RETENTION.idPhotosAfterDecisionDays} days</td></tr>
 <tr><td>Registrations started but not finished</td><td>${RETENTION.draftRegistrationDays} days</td></tr>
 <tr><td>Rejected applications, after the decision</td><td>${RETENTION.rejectedApplicationDays} days</td></tr>
-<tr><td>Chat messages</td><td>${RETENTION.messagesDays} days</td></tr>
+<tr><td>Chat messages and voice notes</td><td>${RETENTION.messagesDays} days</td></tr>
 <tr><td>Closed or expired property listings, with photos</td><td>${RETENTION.endedListingsDays} days</td></tr>
 <tr><td>Everything about a person with no message for</td><td>${RETENTION.inactiveContactDays} days (not automatic for members with wallet money: a person decides)</td></tr>
 <tr><td>Payment records</td><td>as tax law requires, without your name or number</td></tr></table>

@@ -85,8 +85,12 @@ async function prompt(ctx: Ctx, step: Step, hint?: TextKey): Promise<void> {
     case 'location':
       return ctx.reply({ kind: 'location_request', text: pre + ctx.t(d.role === 'shop' ? 'ask_location_shop' : d.role === 'broker' ? 'ask_location_broker'
         : d.role === 'job_seeker' ? 'ask_location_job_seeker' : d.role === 'employer' ? 'ask_location_employer' : 'ask_location_worker') });
-    case 'job_roles':
-      return rolesPage(ctx, 0, pre);
+    case 'job_roles': { // the job they came with ("any security job"): more, or go on
+      const have = await rolesOf(d.memberId);
+      if (!have.length) return rolesPage(ctx, 0, pre);
+      return ctx.reply({ kind: 'buttons', text: pre + ctx.t('jr_added', { all: roleList(have, ctx.lang) }), buttons: [
+        ...(have.length < MAX_ROLES ? [{ id: 'reg:jr:add', title: ctx.t('btn_add_role') }] : []), { id: 'reg:jr:done', title: ctx.t('btn_done') }] });
+    }
     case 'experience':
       return ctx.reply(pre + ctx.t(d.role === 'worker' ? 'ask_experience_worker' : 'ask_experience'));
     case 'about':
@@ -240,6 +244,8 @@ const LATER = /^\W*((ok|okay|no|nah|please|pls)[ ,]+)?((i|we) )?(('ll|will|can|w
 const BACK = /^\W*(go )?back\W*$|\bprevious (question|step|one)\b|\b(wrong|mistake)\b.{0,20}\b(name|year|answer|typed?|entered|number|area|place|work|job)\b|\b(name|year|answer|typed|entered)\b.{0,20}\b(wrong|wrongly|mistake)\b|\bchange (my|the) (name|year|birth year|answer)\b|பின்னால்|தவறாக/i;
 /** "ambattur ot" alone is where they live, not who they are (seen live: saved as the name). */
 const isPlace = (text: string): boolean => { const p = findPlace(text), x = norm(text); return !!p && (norm(p.name) === x || p.aliases.some((a) => norm(a) === x)); };
+/** "accountant", "security guard" alone is the job they want, not who they are. */
+const isJobName = async (text: string): Promise<boolean> => (!/\s/.test(text.trim()) && !!tradeIn(text)) || (await jobRoles()).some((r) => [r.name_en, r.name_ta].some((x) => norm(x) === norm(text)));
 /** Words of a shop or a job, not of a person's name. */
 const NOT_A_NAME = /\b(jobs?|work|worker|shop|shops|stores?|traders?|enterprises|agency|agencies|electricals?|hardwares?|medicals?|stationer\w*|company|driver|delivery|grocer\w*|provisions?|super ?market|bakery|textiles?|experience|have|don'?t|dont|year|salary|plumber|plumbing|electrician|carpenter|painter|mechanic|need|want|how|what|why|when|hello|thanks?)\b|கடை|வேலை|ணும்$|வேண்டும்/i;
 
@@ -313,7 +319,7 @@ async function handle(ctx: Ctx): Promise<void> {
 
   switch (step) {
     case 'name':
-      if (NOT_A_NAME.test(text) || isPlace(text)) return go(ctx, 'name', 'ask_name_person');
+      if (NOT_A_NAME.test(text) || isPlace(text) || (await isJobName(text))) return go(ctx, 'name', 'ask_name_person');
       if (text.split(/\s+/).length > 6 || !/^[\p{L}\p{M} .'-]{2,60}$/u.test(text) || !/\p{L}/u.test(text)) return go(ctx, 'name', 'ask_name_again');
       await updateMember(d.memberId, { full_name: text.replace(/\s+/g, ' ') });
       return advance('name');
@@ -389,7 +395,8 @@ async function handle(ctx: Ctx): Promise<void> {
 
     case 'experience': {
       const n = readYears(text);
-      if (n === undefined) return go(ctx, 'experience', 'bad_experience');
+      const born = Number((await (await getDb()).query<{ y: number | null }>('select birth_year as y from members where id = $1', [d.memberId])).rows[0]?.y ?? 0);
+      if (n === undefined || (born && n >= clock.now().getFullYear() - born)) return go(ctx, 'experience', 'bad_experience'); // more years than their age; only doubtful ones go to our team (members/decide.ts)
       await updateMember(d.memberId, { experience_years: n });
       return advance('experience');
     }

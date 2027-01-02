@@ -48,6 +48,7 @@ export async function showChat(detailBox, phone) {
     m.body.kind === 'list' ? el('div', { class: 'opts' }, m.body.sections.flatMap((s) => s.rows).map((r) => `• ${r.title}`).join('\n')) : null,
     (m.body.kind === 'image' || m.body.purpose === 'trade_proof') && m.body.private ? el('div', { class: 'muted small' }, `(${{ signboard: 'signboard', trade_proof: 'proof of work' }[m.body.purpose] ?? 'verification'} photo: see the member page)`) : null,
     m.body.kind === 'image' && m.body.file ? el('div', {}, el('a', { href: `/admin/api/messages/${m.id}/photo`, target: '_blank' }, 'open photo (logged)')) : null,
+    m.body.kind === 'audio' && m.body.file ? el('div', {}, el('a', { href: `/admin/api/messages/${m.id}/voice`, target: '_blank' }, 'play voice note (logged)')) : null,
     el('div', { class: 'meta' }, fmtTime(m.created_at), m.status !== 'sent' && m.status !== 'received' ? [' · ', tag(m.status, m.status)] : null, m.error ? ` ${m.error}` : ''),
   )) : el('div', { class: 'empty' }, 'No messages'));
   detailBox.replaceChildren(el('div', { class: 'card' },
@@ -60,6 +61,7 @@ export async function showChat(detailBox, phone) {
       el('div', {}, 'Doing now'), el('div', {}, doing(d.state ?? {})),
       el('div', {}, 'Log reference'), el('div', {}, el('a', { href: `#audit`, onclick: () => sessionStorage.setItem('auditSubject', c.ref) }, c.ref)),
     ),
+    d.known?.length ? el('div', { class: 'known' }, el('b', {}, 'What we know about this person'), el('ul', {}, d.known.map((x) => el('li', {}, x)))) : null,
     d.members.length
       ? el('p', { class: 'small' }, 'Member: ', d.members.map((x) => el('a', { href: '#members', style: 'margin-right:8px' }, `${ROLE[x.role]} (${STATUS[x.status]})`)))
       : el('p', { class: 'muted small' }, c.consent_version ? 'Customer (not a member).' : 'Has not accepted the privacy notice yet.')),

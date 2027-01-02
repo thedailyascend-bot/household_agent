@@ -30,20 +30,20 @@ export interface Understander {
 // Latin words match whole words only ("ac" must not match "back"); Tamil matches as substrings.
 const SERVICE_WORDS: Record<string, string[]> = {
   plumber: ['no water', 'water not coming', 'water is not coming', 'water problem', 'water dripping', 'dripping', 'drip', 'seepage', 'choked', 'clogged', 'water supply',
-    'plumber', 'plumbing', 'pipe', 'pipes', 'leak', 'leaking', 'leakage', 'tap', 'drainage', 'drain', 'blockage',
+    'plumber', 'plumbers', 'plumbing', 'pipe', 'pipes', 'leak', 'leaking', 'leakage', 'tap', 'drainage', 'drain', 'blockage',
     'sink', 'flush', 'toilet', 'tank', 'water tank', 'thanni', 'kuzhai', 'pipe odanchidchu', 'leak aaguthu',
     'motor', 'water motor', 'pump', 'motor pump', 'borewell', 'overflow', 'shower', 'wash basin', 'washbasin', 'commode',
     'மோட்டார்', 'பம்ப்', 'கழிப்பறை', 'தொட்டி',
     'பிளம்பர்', 'குழாய்', 'குழாயில்', 'குழாயில', 'தண்ணீர் வர', 'தண்ணி வர', 'கசிவு', 'பைப்', 'தண்ணீர் கசி', 'கழிவுநீர்', 'அடைப்பு'],
-  electrician: ['plug point', 'plug points', 'switch board', 'no power', 'electric board', 'electrician', 'electrical work', 'electric', 'wiring', 'switch', 'switchboard', 'fan', 'light', 'lights', 'power',
+  electrician: ['plug point', 'plug points', 'switch board', 'no power', 'electric board', 'electrician', 'electricians', 'electrical work', 'electric', 'wiring', 'switch', 'switchboard', 'fan', 'light', 'lights', 'power',
     'current', 'short circuit', 'mcb', 'fuse', 'socket', 'inverter', 'current illa', 'light eriyala', 'fan odala',
     'geyser', 'water heater', 'heater', 'tubelight', 'tube light', 'doorbell', 'calling bell', 'eb', 'sparking', 'shock',
     'கீசர்', 'ஹீட்டர்', 'ஷாக்',
     'எலக்ட்ரீஷியன்', 'மின்சாரம்', 'கரண்ட்', 'சுவிட்ச்', 'மின்விசிறி', 'ஃபேன்', 'விளக்கு', 'வயரிங்', 'மின்'],
   ac: ['ac', 'a/c', 'air conditioner', 'aircon', 'air con', 'ac service', 'ac repair', 'cooling', 'gas filling', 'fridge', 'refrigerator', 'freezer', 'ஏசி', 'ஃப்ரிட்ஜ்', 'குளிர்சாதன'],
-  carpenter: ['lock broken', 'lock repair', 'lock not working', 'window', 'carpenter', 'carpentry', 'wood', 'wooden', 'door', 'furniture', 'cupboard', 'wardrobe', 'cot', 'bed', 'hinge',
+  carpenter: ['lock broken', 'lock repair', 'lock not working', 'window', 'carpenter', 'carpenters', 'carpentry', 'wood', 'wooden', 'door', 'furniture', 'cupboard', 'wardrobe', 'cot', 'bed', 'hinge',
     'shelf', 'kathavu', 'thachar', 'தச்சர்', 'கதவு', 'மரம்', 'அலமாரி', 'கட்டில்', 'மரச்சாமான்'],
-  painter: ['painter', 'paint', 'painting', 'whitewash', 'wall colour', 'wall color', 'paint adikka', 'பெயிண்டர்', 'பெயிண்ட்', 'வண்ணம்', 'வர்ணம்'],
+  painter: ['painter', 'painters', 'paint', 'painting', 'whitewash', 'wall colour', 'wall color', 'paint adikka', 'பெயிண்டர்', 'பெயிண்ட்', 'வண்ணம்', 'வர்ணம்'],
 };
 
 const SHOP_WORDS: Record<string, string[]> = {
@@ -108,7 +108,7 @@ export function oneLine(text: string, max = 300): string {
 // Trade names typed with a slip ("pulumber", "electrision", "carpentar") read as the trade.
 const TRADES: Array<[string, number]> = [['plumber', 1], ['plumbing', 1], ['electrician', 2], ['carpenter', 2], ['painter', 1]];
 const REAL_WORDS = /^(electrical|electricals|electricity|electronic|electronics|printer|printers|pointer|planter|plumbers|painters|painted)$/;
-function fixTrades(text: string): string {
+export function fixTrades(text: string): string {
   return text.replace(/[a-z]{6,}/gi, (w) => {
     const l = w.toLowerCase();
     return REAL_WORDS.test(l) ? w : TRADES.find(([t, max]) => l[0] === t[0] && l !== t && distance(l, t) <= max)?.[0] ?? w;
@@ -125,12 +125,14 @@ function best(text: string, table: Record<string, string[]>): string | undefined
 
 const NOT_THIS = /\b(?:(?:i |we )?(?:do ?n[o']?t|don'?t|dont|no longer|no) (?:need|want)|no need(?: for| of)?|not|instead of|cancel)\s+(?:a |an |the |any )?(?:plumber|electrician|carpenter|painter|(?:ac )?mechanic)s?\b/gi;
 const MYSELF = /\b(i|we)('ll| will| can| am going to)? (fix|do|repair|change|replace|install)\b.{0,20}\b(my ?self|our ?selves|on my own)\b|\bnaane\b|நானே/i;
+const UNWANTED = /^\W*(?:(?:ok|sorry|no|now|sir|madam|thanks)\W+)*(?:i |we )?(?:do not|don'?t|dont|no longer) (?:need|want) (?:a |an |the |any )?(?:plumber|electrician|carpenter|painter|(?:ac )?mechanic)s?(?: (?:now|today|any ?more|sir|madam|thanks|thank you|please))*\W*$/i;
 export const keywordUnderstander: Understander = {
   async understand(typed, only) {
     // for finding the trade; the person's own words are kept as the description. "Not a plumber, I need an electrician": only the second
     let text = fixTrades(typed);
     const wanted = text.replace(NOT_THIS, ' ');
     if (wanted !== text && best(wanted, SERVICE_WORDS)) text = wanted;
+    else if (UNWANTED.test(text)) return null; // "i don't need a plumber" asks for nobody
     const urgency = urgencyOf(text);
     const common = { urgency, place: findPlace(text), description: oneLine(typed) };
     const svc = only === 'shop' ? undefined : best(text, SERVICE_WORDS);

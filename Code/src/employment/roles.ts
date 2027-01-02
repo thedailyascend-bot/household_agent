@@ -31,12 +31,12 @@ export async function readRoles(text: string): Promise<{ roles: JobRole[]; unkno
   const roles: JobRole[] = [];
   const unknown: string[] = [];
   for (const part of parts) {
-    const p = norm(part);
+    const p = norm(part), many = p.replace(/([a-z]{3,}[^s\s])s(?= )/g, '$1'); // "2 drivers" is a driver
     if (/(^|[^A-Za-z])I\.?T\.?($|[^A-Za-z])/.test(part) || /\b(software|it) (staff|job|people|field)/i.test(part)) { const it = all.find((r) => r.slug === 'it'); if (it && !roles.includes(it)) roles.push(it); continue; }
-    const hit = all.find((r) => p.includes(norm(r.name_en)) || p.includes(norm(r.name_ta)))       // the whole name
+    const hit = all.find((r) => p.includes(norm(r.name_en)) || many.includes(norm(r.name_en)) || p.includes(norm(r.name_ta)))       // the whole name
       ?? all.find((r) => norm(r.words).includes(p) && p.trim().length >= 4)                         // a phrase they use ("office boy")
       ?? all.find((r) => [...norm(r.name_en).trim().split(' '), ...norm(r.words).trim().split(' ')]  // a telling word ("driving")
-        .filter((w) => w.length >= 3 && !GENERIC.has(w)).some((w) => p.includes(` ${w} `)));
+        .filter((w) => w.length >= 3 && !GENERIC.has(w)).some((w) => p.includes(` ${w} `) || many.includes(` ${w} `)));
     if (hit) { if (!roles.some((x) => x.id === hit.id)) roles.push(hit); } else unknown.push(part.replace(/^\s*(i\s+)?(need|want|looking for|require|hiring)\s+(a\s+|an\s+)?/i, '').slice(0, 40));
   }
   return { roles, unknown };

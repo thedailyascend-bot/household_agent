@@ -133,7 +133,7 @@ test('"could be either": one question, then the chosen path', async () => {
 test('"Find an item" menu: unknown item -> shop type list -> area', async () => {
   const p = await customer('Menu shopper');
   await tap(p, 'menu:shop');
-  assert.match(bodyText(await lastOut(p)), /What item do you need/);
+  assert.match(bodyText(await lastOut(p)), /What do you need\? The size or number/);
   await text(p, 'rangoli kolam powder');
   assert.equal((await lastOut(p)).kind, 'list');
   const stationery = (await q<any>("select id from categories where slug = 'stationery'"))[0].id;

@@ -90,7 +90,7 @@ test('a job seeker joins: jobs typed at once, area, experience, about, the same 
   assert.equal((await lastOut(seeker)).kind, 'location_request');
   await say(seeker, { kind: 'location', lat: 13.0970, lng: 80.1870, name: 'Home' });
   assert.match(bodyText(await lastOut(seeker)), /years of work experience/);
-  await text(seeker, 'about three');
+  await text(seeker, 'many');
   assert.match(bodyText(await lastOut(seeker)), /send a number of years/);
   await text(seeker, '3 years');
   await text(seeker, '12th pass, two-wheeler licence, Tamil and English');

@@ -4,6 +4,7 @@
 import { getDb } from '../db/index.js';
 import { openRequestOf } from '../services/engine.js';
 import { registerDirectText, registerSureText } from './router.js';
+import { seenUpTo } from './turn.js';
 
 const TAIL = String.raw`(\s+(so much|a lot|very much|again|sir|madam|mam|maam|bro|anna|akka|ji|da|pa|team|dear))*`;
 const THANKS = new RegExp(String.raw`^((ok(ay|ey)?|k|kk|fine|super|great|good|nice|cool|sure|alright|got it|noted|sari|seri)[\s,.!]*)?(thanks?|thank\s*(you|u)|thx|tq|ty|tnx|thanku|nandri|nanri|romba nandri)${TAIL}[\s.!]*$|^(நன்றி|ரொம்ப நன்றி)[\s.!]*$`, 'i');
@@ -36,7 +37,7 @@ registerDirectText(async (ctx) => {
 registerSureText(async (ctx) => {
   const kind = smallTalkOf(ctx.text);
   if (!kind || kind === 'bye') return false;
-  const last = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [ctx.phone])).rows[0]?.body;
+  const last = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' and kind <> 'audio' and id < $2 order by id desc limit 1", [ctx.phone, seenUpTo(ctx.phone)])).rows[0]?.body;
   if (last?.kind !== 'buttons' || !last.buttons?.some((b: any) => /^act:yes:change_person(_go)?:/.test(b.id)) || !last.buttons.some((b: any) => /^rep:/.test(b.id))) return false;
   await ctx.reply({ kind: 'buttons', text: ctx.t('st_still_there'), buttons: last.buttons });
   return true;

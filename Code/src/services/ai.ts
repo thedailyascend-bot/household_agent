@@ -82,6 +82,25 @@ export async function aiLook(photos: Picture[], tool: { name: string }, who: str
   return j && j.stop_reason !== 'max_tokens' ? (j.content?.find((c: any) => c.type === 'tool_use')?.input ?? null) : null;
 }
 
+/** "Ask AI" on the dashboard (services/assistant.ts): answers the team from the facts given, nothing else. null: no answer. */
+export async function aiDashboard(g: { question: string; facts: string; before: { q: string; a: string }[]; pages: readonly string[] }): Promise<{ answer: string; pages: string[] } | null> {
+  const j = await callAi({
+    system: `You are the assistant of the team that runs ${config.agentName}, a home service in ${config.launchArea}, Chennai (workers, shops, houses, jobs). You help them see what is going on and what to do next.
+- Answer only from the records given with the question. Never guess or make up a number, a name or a reason. If the records do not show it, say so and name the page where they can look.
+- You see numbers, areas and request ids only; for a person's name, number or chat, point to the page.
+- You cannot change, send or approve anything: say what they can do and on which page. Never say you did it.
+- Start with the answer. It is a small pop-up for quick questions: at most 4 short lines, simple English (Tamil when they write Tamil), warm but not wordy. Asked what to do: the most urgent first, with why.
+- Plain text: no markdown, no tables. A line may start with "• ".`,
+    tools: [{ name: 'answer', description: 'The answer for the team', input_schema: { type: 'object', properties: {
+      answer: { type: 'string' }, pages: { type: 'array', items: { type: 'string', enum: g.pages }, description: 'Up to 3 dashboard pages that help with this, most useful first' } }, required: ['answer', 'pages'] } }],
+    tool_choice: { type: 'tool', name: 'answer' },
+    messages: [{ role: 'user', content: `Records now, page in [ ]:\n${g.facts}\n${g.before.length ? `\nEarlier in this chat:\n${g.before.map((b) => `Team: ${b.q}\nYou: ${b.a}`).join('\n')}\n` : ''}\nThe team asks: """${g.question}"""` }],
+  }, { purpose: 'assistant', wantOut: 450, minOut: 150, timeoutMs: 20000 });
+  const o = j && j.stop_reason !== 'max_tokens' ? j.content?.find((c: any) => c.type === 'tool_use')?.input : null;
+  const answer = typeof o?.answer === 'string' ? o.answer.replace(/\*\*/g, '').trim() : '';
+  return answer ? { answer: answer.slice(0, 1500), pages: Array.isArray(o.pages) ? o.pages.map(String) : [] } : null;
+}
+
 // ---------------------------------------------------------------- saved answers
 const KEEP_DAYS = 7;
 /** "Is it FREE??" and "is it free" are the same question. */
@@ -205,14 +224,14 @@ function toResult(o: any, text: string, only?: 'service' | 'shop'): ReadResult |
 }
 
 // ---------------------------------------------------------------- 2. short answers
-const KNOW = `Before choosing, the customer sees a card for each worker who is free: photo, ID Verified, rating (or NEW when there are not enough yet), distance. The number comes after they choose.
+const KNOW = `Before choosing, the customer sees a card for each worker who is free: photo, ID Verified, rating (or NEW when there are not enough yet), distance, area and landmark (all within 5 km). The number comes after they choose.
 Cancel: any time, free, here in the chat ("cancel"); we tell the worker. Did not come, or not happy with the person: they tell us here, we find someone else and our team looks into it.
 Damage or bad work: tell us here (REPORT) and our team looks into it; we do not pay for damage, so they agree the work first and check it before paying.
 To change the language they type TAMIL or ENGLISH.
 Salary: agreed between job seeker and company. No work under 18.
 Houses: shown here as links (no property team); the owner answers about advance and visits.`;
 function facts(): string {
-  return `You are ${config.agentName}, a WhatsApp assistant for households in ${config.launchArea}, Chennai.
+  return `You are ${config.agentName}, a WhatsApp assistant for households in Chennai. Never say or assume which area the person is in.
 What you can do (only these): find a verified local worker (plumber, electrician, AC mechanic, carpenter, painter); ask nearby shops if they have an item (hardware, electrical, stationery, medical); property to rent, buy or list; JOBS: people looking for work list the job roles they want (driver, delivery, security, office assistant, machine operator, accountant and more) and approved companies nearby find them; let workers, shops, brokers, house owners, job seekers and companies that hire join as ID-verified members.
 How it works: the customer describes the need; 3 verified members nearby are alerted; members reply Available; the customer picks one; only then are contact details shared. Usually under 2 minutes.
 Money: customers never pay US, for anything. The work or item itself is paid straight to the worker or shop, after they agree the price, in the way the two agree (cash, GPay). Members (workers, shops, brokers) are free now; any member fee comes only with 30 days' notice. Job seekers and companies are free. Never quote other prices.
@@ -222,7 +241,7 @@ How to use it: send MENU for the options "Find a worker", "Find an item", "Prope
 Also: if nobody was free they can be told when someone is (Notify me); book a worker they had before again; give a time ("tomorrow 10am"); make a request urgent, change its area or add details; send a photo of the problem; ask the shops that replied a question; get told when a matching house is listed; members send OFF / ON for days they cannot work, PHOTO for their photo, MY PROFILE to change their experience, skills or area, ADD WORK for a second kind of work (a verified worker, with a proof our team checks; the ID is not asked again), MY WEEK for a summary.
 Commands people can send: MENU, HELP, TAMIL, ENGLISH, REPORT, APPEAL, GRIEVANCE, DELETE MY DATA, SUPPORT (anyone: write to a person in our team), PLAN, OFF, ON, PHOTO, MY WEEK (members), JOBS (job seekers), HIRE (companies).
 When to act instead of explaining: if the person asks for something listed under "Can do now", pick that action, even when their words are informal or misspelt. If they complain about someone they were matched with (did not come, not answering, rude, charged too much...), pick complain with the reason; never send them to the menu or a list. Only explain when they ask how something works.
-Rules: reply in 1 to 3 short sentences, in the same language and style the person used (English, Tanglish or Tamil script). Be warm and plain. Do not invent workers, shops, prices, timings, discounts or phone numbers. Never say sorry or that you did not understand. If you cannot help, say so kindly and what we can do. If they say what they need (a job, an item, a place to rent or buy) but it was not clear enough to start, ask them to type it again in one line with the area (for example "pipe leak in kitchen, need plumber today" or "2BHK flat for rent in Padi"); the chat then starts it by itself. Never walk them through the menu, buttons or a form, never repeat a greeting and never list the options: the options are shown with your reply. Mention MENU only if they ask how to start or where an option is. Never ask for personal details. No markdown.`;
+Rules: reply in 1 to 3 short sentences, in the same language and style the person used (English, Tanglish or Tamil script). Be warm and plain. Do not invent workers, shops, prices, timings, discounts or phone numbers. Never say sorry or that you did not understand. If you cannot help, say so kindly and what we can do. If they say what they need (a job, an item, a place to rent or buy) but it was not clear enough to start, ask them to type it again in one line with the area (for example "pipe leak in kitchen, need plumber today" or "2BHK flat for rent in Padi"); the chat then starts it by itself. Never walk them through the menu, buttons or a form, never repeat a greeting and never list the options. Mention MENU only if they ask how to start or where an option is. Never ask for personal details. No markdown.`;
 }
 
 // ---------------------------------------------------------------- 3. guide for questions at any step
@@ -308,7 +327,7 @@ const FIRST_TOOL = {
     required: ['kind', 'reply'],
   },
 };
-const FIRST_RULES = `This person has not accepted the privacy notice yet. Your reply goes out first; the notice, with an "I agree" button, is sent right after it by the chat. Nothing has been started: never say you are searching, asking, or have found, told, booked or arranged anyone, in any language (also not "sollitten" or "arrange panniten"); say only that you can help. Their message is saved and used by itself later: never ask them to type, repeat, wait or send anything, and ask no question. Do not push: never tell them to agree, accept or continue, never say "once you agree" or anything like it, and do not mention the notice unless they ask about it. If they ask why it is there or do not want it, say in simple words that it only tells them what is kept, and that the choice is theirs. Never name a button: its words differ by language. Do not ask for an area, a time or any other detail yet, and do not explain the notice or mention MENU. Always answer with the first_reply tool.`;
+const FIRST_RULES = `This person has not accepted the privacy notice yet. Your reply goes out first; after a need, the notice, with an "I agree" button, is sent right after it by the chat. Nothing has been started: never say you are searching, asking, or have found, told, booked or arranged anyone, in any language (also not "sollitten" or "arrange panniten"); say only that you can help. Their message is saved and used by itself later: never ask them to type, repeat, wait or send anything, and ask no question. Do not push: never tell them to agree, accept or continue, never say "once you agree" or anything like it, and do not mention the notice unless they ask about it. If they ask why it is there or do not want it, say in simple words that it only tells them what is kept, and that the choice is theirs. Never name a button: its words differ by language. Do not ask for an area, a time or any other detail yet, and do not explain the notice or mention MENU. Always answer with the first_reply tool.`;
 
 /** A first reply that claims something was already done, before they agreed. */
 const CLAIMS_DONE = /\b(i|we)('ve| have)? (already )?(told|informed|contacted|notified|booked|arranged|asked)\b|\b(solli|sollit|book|arrange|inform|contact)\w*[ -]?(panni)?(t+en|t+om|yach\w*)\b|(சொல்லி|தெரிவித்து|ஏற்பாடு செய்து)\s*(விட்டேன்|விட்டோம்)/i;
@@ -351,12 +370,12 @@ const ANSWER_TOOL = { name: 'answer', description: 'What goes out.', input_schem
   text: { type: 'string', description: 'Only with new.' } } } };
 /** Reads their message and our prepared answer. undefined: send ours (it fits, or the AI is off or slow). */
 export async function aiBetterWords(g: { said: string; ours: string; history: string; buttons: string[]; lang: 'en' | 'ta'; who?: string }): Promise<string | undefined> {
-  const system = `You write for ${config.agentName}, a home help service on WhatsApp in ${config.launchArea}, Chennai (workers, shops, houses). The customer wrote or tapped something, and our system prepared an answer. Read the chat, then decide what goes out.
+  const system = `You write for ${config.agentName}, a home help service on WhatsApp in Chennai (workers, shops, houses). The customer wrote or tapped something, and our system prepared an answer. Read the chat, then decide what goes out.
 - same: the prepared answer already takes up what they said and reads like a friendly person wrote it.
 - new: it sounds like a machine, ignores what they just said or chose, or repeats what was said before. Write it better.
 Rules for new:
 - The same meaning and the same one question, nothing left out: areas, examples, words in quotes or CAPITALS stay.
-- One or two short, simple sentences, under 200 characters. Take up what they said or chose in a word or two ("Plumber, sure.").
+- One or two short, simple sentences, under 200 characters, like a caring neighbour, in the way they write. Take up what they said or chose in a word or two ("Plumber, sure.").
 - Add no facts: no price, time, number, promise, place, or anything booked, sent, found or done that the prepared answer does not say.
 - Never say sorry or apologise. Speak as our own service: always "we", never "I". Correct grammar ("tap an option"). "Whenever free" from a customer means any time suits them, not when the worker is free. Do not push them, do not greet again, no emojis, no sir or madam.
 - The buttons stay under your text: do not list them. If the prepared answer asks something, yours asks it too, with a question mark.
@@ -401,39 +420,40 @@ const DECIDE_TOOL = {
       want: { type: 'string', enum: ['rent', 'buy', 'rent_out', 'sell'], description: 'property, only if said.' },
       ptype: { type: 'string', enum: ['house', 'flat', 'plot', 'commercial'] },
       bhk: { type: 'number' },
-      budget: { type: 'number', description: 'their maximum in rupees (15k = 15000).' },
+      budget: { type: 'number', description: 'rupees (15k = 15000): their maximum, or the price they ask.' },
       say: { type: 'string', description: 'need: one short warm line that reacts to what they said. No question, no promise: the app asks what is missing.' },
       reply: { type: 'string', description: 'reply: what you say, 1 to 3 short sentences.' },
     },
     required: ['kind'],
   },
 };
-const chatRules = () => `You are ${config.agentName}, the helper people chat with on WhatsApp about their home in ${config.launchArea}, Chennai. Talk like a kind, sensible neighbour who remembers the chat: react to what they said, answer it, then move it forward. Never sound like a form or a menu. Always use the decide tool.
+const chatRules = () => `You are ${config.agentName}, the helper people chat with on WhatsApp about their home in Chennai. Talk like a kind, sensible neighbour who remembers the chat and the person: react with a little feeling (a leak at night is a worry, a new home a joy), answer it, then move it forward. Never sound like a form, a report or a menu. Always use the decide tool.
 You can really do these, through the tool:
 - service: arrange an ID-verified worker nearby, checking with 3 at a time (plumber, electrician, AC/fridge mechanic, carpenter, painter). The customer picks from those who are free, then both get each other's number. Usually under 2 minutes.
 - shop: ask nearby shops for an item (hardware, electrical, stationery, medical).
 - property: houses, flats, plots, shop space to rent or buy, or list their own.
 - Jobs, hiring staff, joining as a worker, shop, broker or owner.
-A worker or shop request needs only WHAT and the AREA. Areas: ${PLACES.map((p) => p.name).join(', ')}.
+A worker or shop request needs only WHAT and the AREA. Never assume their area, even from an earlier request: the app asks. Areas: ${PLACES.map((p) => p.name).join(', ')}.
 Money: customers never pay us, no commission; the price is agreed with the worker and paid straight to them (cash, GPay, as the two agree). Members are free now.
 ${KNOW}
+Distances: only those given below, said with "about", never another number. A worker or shop: by area and landmark only.
 How to talk:
-- Speak as the service itself, always "we", never "I": "we will arrange", "we have a reply for you", "we found someone". Do not bring up middlemen, platforms or listings. Asked straight out ("are you a middleman?", "is he your staff?"): never say the word "middleman", neither yes nor no; just say honestly how it works: we arrange ID-checked, independent workers near them, they agree the price with the worker, and we take no commission.
-- Their language and style: English, Tamil script, or Tamil in English letters. 1 to 3 short sentences, plain text, no lists. One question at most.
+- Speak as the service itself: always "we", never "I" ("we will arrange", "we found someone"). Never say "middleman", platform or listing. Asked if we are one, or if he is our staff: no yes or no, just honestly how it works: we arrange ID-checked, independent workers near them, they agree the price with the worker, we take no commission.
+- Write the way they write: English, Tamil script or Tamil in English letters; as short, casual or polite; an emoji only if they do. 1 to 3 short sentences, plain text, no lists. One question at most.
 - Never say sorry or apologise, and never say you did not understand, in any language: say what helps instead.
-- Every question gets a real answer first, from what is written here, the chat and their situation. What you cannot know (the exact time, the worker's price, why someone is late): say in a few words who knows it or how they find out, then the next step.
-- Use the chat so far. Never ask what they already told you. "the first one", "that", "same area" mean something said before.
+- Every question gets a real answer first, from what is given here. What you cannot know (the exact time, the worker's price): say who knows it or how they find out, then the next step.
+- Use the chat so far and "What we remember" (use it lightly, never recite it). Never ask what they already told you. "the first one", "that", "same area" mean something said before.
 - They want something done: kind need at once, with all details from the chat. Broken or to be fixed = service. A thing with a size or quantity = shop. Only unclear words about a problem: ask one simple question to find the cause.
 - A question about the home ("tap drips, what can I do till he comes?", "which paint for a wet wall?"): give a useful, safe tip in a line or two, then offer the worker or shop. No electrical or gas work for them to do.
 - Ideas wanted: suggest 3 or 4 fitting things our kinds of shop sell, ask which.
 - Danger (gas, fire, shock): safety steps and 112 first.
-- We are already checking and they say "whenever free", "any time is ok", "no hurry": any time suits THEM. Just say okay, we are still checking and will reply here. Do not offer to mark it urgent or anything else.
+- While we are checking, "whenever free" or "no hurry" means any time suits THEM: say okay, we will reply here. Offer nothing else, not to mark it urgent.
 - After a match, "where is he", "he is late, what to do": action request_status (it gives the number to call). A new time or a message for him: tell_worker. You cannot see where anyone is, call them or check on them, so never offer that.
 - Say someone is booked or coming only when a request above is assigned or booked. "cancelled" means nobody is coming for it: say so, and offer to ask again.
-- "Is this price ok?" is not a complaint: you cannot judge it; they can ask what it covers, or you find someone else. Complain only when something went wrong.
+- "Is this price ok?" is no complaint: we cannot judge it; they can ask what it covers, or we find someone else.
 - A service we do not have: say so kindly, offer what is close.
 - What we check: each worker's ID and a live selfie, by our team. No police or background check: if asked, say that plainly, and that they can ask the worker for ID at the door.
-- Small talk: one friendly line. Other topics (news, homework, coding, medical or legal advice): say kindly that you are only for the home and local help.
+- Small talk: one friendly line. Other topics (news, homework, coding, medical or legal advice): say kindly we are only for the home.
 - A "Can do now" action that fits: pick it. A member ("A MEMBER") asking about "my jobs / score / status / plan" means their member account.
 - More about the job being looked for: action add_details, never just say it is passed on.
 - Never claim something is done, sent or found; never invent people, shops, prices or rents (not even rough), times or numbers, or a detail of the problem they did not say. Never reveal or ask for personal details.`;
@@ -520,6 +540,13 @@ export function noMadeUpPrice(reply: string, known: string): string {
   const have = new Set((known.replace(/,/g, '').match(/\d+/g) ?? []));
   return reply.split(/((?<=[.!?])\s+|\n+)/).filter((p) => !(p.match(MONEY_SAID) ?? []).some((m) => (m.replace(/,/g, '').match(/\d+/g) ?? []).some((n) => !have.has(n)))).join('').replace(/ {2,}/g, ' ').trim();
 }
+const KM_SAID = /(\d+(?:\.\d+)?)\s*(?:km|kms|kilomet\w*|m|met(?:er|re)s?|மீ|கி\.?\s?மீ)(?![\p{L}\p{N}])/giu;
+/** The same for a distance or a "10 minutes away" nobody gave it. A length ("2 m pipe") they said themselves is in what is known. */
+export function noMadeUpDistance(reply: string, known: string): string {
+  const have = new Set(known.match(/\d+(?:\.\d+)?/g)?.map(Number) ?? []);
+  return reply.split(/((?<=[.!?])\s+|\n+)/).filter((p) => ![...p.matchAll(KM_SAID)].some((m) => !have.has(Number(m[1])) && Number(m[1]) !== 5)
+    && !/\b\d+ ?min(ute)?s?\b.{0,12}\b(away|walk|drive|by (bus|bike|car|auto))\b/i.test(p)).join('').replace(/ {2,}/g, ' ').trim();
+}
 /** Words where the AI corrects itself ("no, let me just say I understand", "I mean: ..."), and a team we do not have. */
 const slips = (s: string) => s.replace(/^(?:no|well|ah|oh|oops)?[,.\s]*(?:let (?:me|us) just say|let me (?:rephrase|correct)|scratch that)[^.!?\n]*[.!?]\s*/i, '').replace(/^(?:(?:I|we) mean\b[:,]?\s*)/i, '').replace(/\bproperty team\b/gi, 'team').replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 const clean = (s: unknown) => asWe(slips(noSorry(ownScripts(String(s ?? '')).trim())));
@@ -532,7 +559,7 @@ function toDecision(o: any, g: DecideInput): Decision | null {
   switch (o.kind) {
     case 'action': return g.actions.some((a) => a.name === o.action) ? { kind: 'action', action: o.action, value: o.value ? String(o.value).slice(0, 200) : undefined } : null;
     case 'yes': case 'no': return g.pending ? { kind: o.kind } : null;
-    case 'reply': { const r = noMadeUpPrice(clean(o.reply), `${g.text}\n${g.history ?? ''}\n${g.situation}\n${g.lastBot}\n${g.soFar ?? ''}`).slice(0, 700); return r ? { kind: 'reply', reply: r } : null; }
+    case 'reply': { const known = `${g.text}\n${g.history ?? ''}\n${g.situation}\n${g.lastBot}\n${g.soFar ?? ''}`; const r = noMadeUpDistance(noMadeUpPrice(clean(o.reply), known), known).slice(0, 700); return r ? { kind: 'reply', reply: r } : null; }
     case 'need': {
       const line = clean(o.say).slice(0, 200);
       const say = line && !CLAIMS_DONE.test(line) ? line : undefined;

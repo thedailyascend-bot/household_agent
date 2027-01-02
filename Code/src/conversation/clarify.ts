@@ -37,6 +37,7 @@ const MORE_WORK = /\b(no|not|any|more|get|want|less|why)\b.{0,18}\b(work|jobs?|o
 const STILL = /\b(nobody|no ?one|still|waiting|slow|response|reply|coming)\b|யாரும்|இன்னும்/i;
 const OPEN_SHOP = /\b(open|start|add|put|register|list)\b.{0,14}\b(shop|store|kadai|business)\b/i;
 const LIST_HOUSE = /\b(list|post|advertise|put|add)\b.{0,8}\b(my|our|own)\b/i;
+const A_BOT = /\b(are|r) (you|u)\b.{0,12}\b(robot|bot|machine|computer|ai|human|real (person|human)|automated|automatic)\b|\b(is|am) (this|i|it)\b.{0,20}\b(robot|bot|ai|human|real person|machine)\b|ரோபோ|மனிதரா/i;
 const BARE = /^\W*(yes|no|ya|yeah|s|aama|illa|ஆம்|இல்லை)\W*$/i;
 
 /** A plain answer, or false. No AI. */
@@ -45,9 +46,12 @@ async function plainAnswer(ctx: Ctx): Promise<boolean> {
   const menu = { id: 'nav:menu', title: ctx.t('btn_menu') }, team = { id: 'sup:start', title: ctx.t('menu_support') };
   const say = async (text: string, buttons: { id: string; title: string }[]) => { await ctx.clearState(); await ctx.reply({ kind: 'buttons', text, buttons }); return true; };
   const link = privacyLink(ctx);
+  if (A_BOT.test(x)) { await ctx.reply({ kind: 'buttons', text: ctx.t('cl_bot', { agent: config.agentName }), buttons: [team, menu] }); return true; }
+  if (/\b(change|switch|another|other|which|set)\b.{0,12}\blanguages?\b|^\W*language( change)?\W*$|மொழி/i.test(x)) { await ctx.reply({ kind: 'buttons', text: 'English / தமிழ்?', buttons: [{ id: 'lang:en', title: 'English' }, { id: 'lang:ta', title: 'தமிழ்' }] }); return true; }
+  if (/\b(delete|erase|remove|clear)\b.{0,12}\bmy (data|account|details|info\w*|chats?|messages)\b/i.test(x) && (await offer(ctx, 'delete_my_data'))) return true; // it asks before anything is deleted
   if (MONEY_BACK.test(x)) return say(ctx.t('cl_money'), [team, menu]);
   if (MY_DATA.test(x)) return say(ctx.t('cl_data') + (link ? `\n${link}` : ''), [team, menu]);
-  if (WHO_WE_ARE.test(x)) return say(ctx.t('cl_who', { agent: config.agentName, area: config.launchArea }), [team, menu]);
+  if (WHO_WE_ARE.test(x)) return say(ctx.t('cl_who', { agent: config.agentName }), [team, menu]);
   const member = (await (await getDb()).query("select 1 from members where phone = $1 and status = 'verified' and role in ('worker', 'shop') limit 1", [ctx.phone])).rows.length > 0;
   if (member && MORE_WORK.test(x)) return say(ctx.t('cl_more_work'), [team, menu]);
   const work = (await openRequest(ctx.phone)) ? undefined : await workNow(ctx); // a member looking for someone too: their own search first
@@ -62,9 +66,16 @@ async function clarify(ctx: Ctx): Promise<void> {
   const text = ctx.text;
   if (await plainAnswer(ctx)) return;
   const faq = FAQ.find(([, re]) => re.test(text))?.[0];
+  // the worker's price, not ours: "it is free" would be the wrong answer
+  const asking = faq === 'faq_cost' ? await openRequest(ctx.phone) : undefined;
+  if (faq === 'faq_cost' && (asking || (await openMatches(ctx.phone)).length) && !/\b(you|u|your|app|service|join\w*|regist\w*|commission|free)\b|இலவச/i.test(text)) {
+    return ctx.reply({ kind: 'buttons', text: ctx.t('faq_price') + (asking ? `\n\n${ctx.t('faq_open', reqVars(ctx, asking))}` : ''), buttons: [{ id: 'nav:menu', title: ctx.t('btn_menu') }] });
+  }
   if (faq) {
     await ctx.clearState();
-    return ctx.reply({ kind: 'buttons', text: ctx.t(faq), buttons: [{ id: 'nav:menu', title: ctx.t('btn_menu') }] });
+    const open = await openRequest(ctx.phone); // already being looked for: not "tell me what you need"
+    const say = open ? `${ctx.t(faq).split('\n\n')[0]}\n\n${ctx.t('faq_open', reqVars(ctx, open))}` : ctx.t(faq);
+    return ctx.reply({ kind: 'buttons', text: say, buttons: [{ id: 'nav:menu', title: ctx.t('btn_menu') }] });
   }
   if (HOUSE.test(text) && (WANTS_PLACE.test(text) || LIST_HOUSE.test(text)) && !FOR_THE_HOUSE.test(text)) {
     await ctx.setState('clarify', 'house', { text });
@@ -99,15 +110,14 @@ async function clarify(ctx: Ctx): Promise<void> {
   return askKind(ctx, text);
 }
 
+/** "i need some other person", "send someone": says that they want help, not what for, so it is never the job text. */
+const SAYS_NOTHING = /^\W*((no|yes|ok|i|we|me|us|need|needs|want|send|find|get|give|arrange|help|a|an|the|some|any|new|other|another|else|different|person|people|one|body|someone|somebody|worker|workers|man|guy|for|to|please|pls|sir|madam|now|fast|urgent|urgently|venum|vendum|enaku|enakku|vera|veru|aal)\W*)+$/i;
 async function askKind(ctx: Ctx, text: string): Promise<void> {
+  const again = !!text && ctx.state.flow === 'clarify' && ctx.state.step === 'need';
   await ctx.setState('clarify', 'need', { text });
   const place = findPlace(text)?.name;
-  const row = (id: string, title: TextKey, desc: TextKey) => ({ id, title: ctx.t(title), description: ctx.t(desc) });
-  await ctx.reply({ kind: 'list', text: place ? ctx.t('clr_need_in', { area: place }) : ctx.t('clr_need'), buttonLabel: ctx.t('menu_button'), sections: [{ rows: [
-    row('clr:service', 'menu_service', 'menu_service_desc'), row('clr:shop', 'menu_shop', 'menu_shop_desc'),
-    row('menu:property', 'menu_property', 'menu_property_desc'), row('menu:jobs', 'menu_jobs', 'menu_jobs_desc'),
-    row('menu:register', 'menu_register', 'menu_register_desc'), row('sup:start', 'menu_support', 'menu_support_desc'),
-  ] }] });
+  await ctx.reply({ kind: 'buttons', text: place ? ctx.t('clr_need_in', { area: place }) : ctx.t(again ? 'clr_need_more' : 'clr_need'), buttons: [
+    { id: 'clr:service', title: ctx.t('menu_service') }, { id: 'clr:shop', title: ctx.t('menu_shop') }, { id: 'menu:property', title: ctx.t('menu_property') }] });
 }
 
 registerFlow('clarify', {
@@ -125,7 +135,7 @@ registerFlow('clarify', {
     if (id === 'clr:service' || id === 'clr:shop') {
       const only = id === 'clr:service' ? 'service' : 'shop';
       // their words go with the request, so they never type them twice; a word or two says too little to keep
-      if (oneLine(said).length >= 8 && (await startTyped(ctx, said, only))) return;
+      if (oneLine(said).length >= 8 && !SAYS_NOTHING.test(said) && (await startTyped(ctx, said, only))) return;
       return ctx.startFlow(only);
     }
     return clarify(ctx);

@@ -12,6 +12,7 @@ import { requestsAdminRouter } from './admin/requests.js';
 import { propertyAdminRouter } from './admin/property.js';
 import { statsAdminRouter } from './admin/stats.js';
 import { aiAdminRouter } from './admin/ai.js';
+import { assistantAdminRouter } from './admin/assistant.js';
 import { opsAdminRouter } from './admin/ops.js';
 import { safetyAdminRouter } from './admin/safety.js';
 import { notificationsAdminRouter } from './admin/notifications.js';
@@ -83,6 +84,7 @@ function mountAdminRoutes(app: Express): void {
   app.use(propertyAdminRouter());
   app.use(statsAdminRouter());
   app.use(aiAdminRouter());
+  app.use(assistantAdminRouter());
   app.use(opsAdminRouter());
   app.use(safetyAdminRouter());
   app.use(notificationsAdminRouter());

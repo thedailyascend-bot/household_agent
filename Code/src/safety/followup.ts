@@ -194,7 +194,7 @@ registerFlow('appeal', {
 
 // ---- "yeah i got the items", "work is done", "he came and fixed it": the latest match went well, in their words.
 // Recorded like the Went well / Yes, they had it buttons, then the stars. Plain rules; the guide may also pick it.
-const WENT_WELL = /\b(got (the |my |all (the )?)?(items?|things|stuff|it|them|everything|materials?|order|parts?)|received (the |my )?(items?|it|them|order|parts?)|(work|job|repair|fixing|it) (is |was |got )?(done|finished|completed|over|fixed)|(he|she|they) (came|finished|fixed|did it|did the work)|all good|working (fine|now|well)|fixed (it|now)|had (it|the items?)|it went well|went well)\b|kidaich|kedach|vandh?utt?aa?r|vanthutt?aa?r|mudinj|கிடைத்தது|கிடைச்சுது|முடிந்தது|முடிஞ்சுது|வந்துட்டாரு/;
+const WENT_WELL = /\b(got (the |my |all (the )?)?(items?|things|stuff|it|them|everything|materials?|order|parts?)|received (the |my )?(items?|it|them|order|parts?)|(work|job|repair|fixing|it) (is |was |got )?(done|finished|completed|over|fixed)|came and (finished|fixed|repaired|completed|did)|(he|she|they) (finished|fixed|did it|did the work)|all good|working (fine|now|well)|fixed (it|now)|had (it|the items?)|it went well|went well)\b|kidaich|kedach|mudinj|கிடைத்தது|கிடைச்சுது|முடிந்தது|முடிஞ்சுது/;
 const NOT = /\b(not|never|didn'?t|did not|no|but|wasn'?t|isn'?t)\b|இல்லை|இல்ல/;
 /** Bookings they can still say "it went well" about. */
 const doneable = async (phone: string): Promise<Match[]> => {
@@ -203,6 +203,24 @@ const doneable = async (phone: string): Promise<Match[]> => {
   const since = clock.now().getTime() - RULES.answerDays * DAY;
   return (await openMatches(phone)).filter((m) => !answered.has(m.id) && new Date(m.assigned_at ?? 0).getTime() > since);
 };
+/** "he came", "plumber reached": they are there, which is not yet "it went well". */
+const ARRIVED = /^\W*(?:(?:yes|yeah|ok|okay|sir|madam|now|just)\W+)*(?:he|she|they|(?:the )?(?:plumber|electrician|carpenter|painter|mechanic|worker|person|guy))(?: (?:has|have|is|just|now))* (?:came|come|arrived|reached|here)(?: (?:now|home|sir|madam|just now|thanks|ok))*\W*$|^\W*(?:\S+ )?(?:vandh?utt?aa?r\w*|vanthutt?aa?r\w*|வந்துட்டார\S*|வந்துவிட்டார்)\W*$/iu;
+registerAction({
+  name: 'has_arrived',
+  about: 'The worker they booked has come to their home (the work is not done yet).',
+  rule: (t) => ARRIVED.test(t) && !NOT.test(t),
+  order: 17,
+  plan: async (ctx, _v, picked) => {
+    const mine = (await doneable(ctx.phone)).filter((m) => m.module === 'service');
+    const w = whichMatch(ctx.text, mine, picked);
+    const r = w.one ?? mine[0]; // nothing is changed by this, so the newest will do
+    return r ? { arg: String(r.id) } : null;
+  },
+  run: async (ctx, arg) => {
+    const r = (await doneable(ctx.phone)).find((m) => String(m.id) === arg);
+    if (r) await ctx.reply(ctx.t('arrived_ok', { name: r.name }));
+  },
+});
 registerAction({
   name: 'went_well',
   about: 'They say their latest match went well (got the items, the work is done, the worker came and fixed it). Recorded, then they rate it.',

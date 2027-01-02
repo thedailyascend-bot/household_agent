@@ -3,6 +3,7 @@
 // details (area only, never the pin), and "Choose this house" -> confirm -> the lister's contact.
 // No cookies, no scripts, hidden from search engines, never cached.
 import path from 'node:path';
+import { roughly, spotName } from '../services/nearby.js';
 import express, { type Response, type Router } from 'express';
 import { filesDir } from '../config.js';
 import { t, type Lang, type TextKey } from '../i18n.js';
@@ -25,7 +26,7 @@ main{max-width:560px;margin:0 auto;background:#fff;min-height:100vh}
 .photos{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:4px;background:#e9ecea}
 .photos img{flex:0 0 100%;width:100%;aspect-ratio:4/3;object-fit:cover;scroll-snap-align:start}
 .nophoto{padding:48px 16px;text-align:center;color:#69736f;background:#e9ecea}
-.body{padding:16px 18px 28px}.pid{color:#69736f;font-size:14px}h1{font-size:22px;margin:2px 0 6px}
+.body{padding:16px 18px 28px}.pid{color:#69736f;font-size:14px}h1{font-size:22px;margin:2px 0 6px}h2{font-size:17px;margin:18px 0 0}
 .price{font-size:20px;font-weight:600;color:#0b6b4f}.facts{list-style:none;padding:0;margin:14px 0;border-top:1px solid #e4e7e5}
 .facts li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #e4e7e5}.facts b{font-weight:500;color:#69736f}
 .badge{display:inline-block;font-size:13px;background:#e3f4ec;color:#0b6b4f;border-radius:99px;padding:2px 10px}
@@ -59,6 +60,7 @@ function page(p: HousePage, extra: { confirm?: boolean; contact?: { name: string
     p.distanceM !== null ? [t(lang, 'h_distance'), dist(p.distanceM)] : null,
     [t(lang, 'h_listed_by'), `${by} · ${BADGE}`],
   ].filter(Boolean).map((f) => `<li><b>${esc(f![0])}</b><span>${esc(f![1])}</span></li>`).join('');
+  const near = p.near.length ? `<h2>${T('h_nearby')}</h2><ul class="facts">${p.near.map((x) => `<li><span>${esc(spotName(x.spot, lang))}</span><b>${esc(roughly(x.m, lang))}</b></li>`).join('')}</ul><p class="note">${T('h_nearby_note')}</p>` : '';
   let action: string;
   if (extra.contact) {
     const c = extra.contact;
@@ -76,7 +78,7 @@ function page(p: HousePage, extra: { confirm?: boolean; contact?: { name: string
   return shell(lang, `${l.propertyId} · ${title}`, `${photos}<div class="body">
 <div class="pid">${esc(l.propertyId)} · <span class="badge">${esc(BADGE)}</span></div>
 <h1>${esc(title)}</h1><div class="price">${esc(formatPrice(l.price, l.purpose, lang))}</div>
-<ul class="facts">${facts}</ul>${l.description ? `<p class="desc">${esc(l.description)}</p>` : ''}
+<ul class="facts">${facts}</ul>${l.description ? `<p class="desc">${esc(l.description)}</p>` : ''}${near}
 ${action}<p class="note">${T('h_private')}</p></div>`);
 }
 

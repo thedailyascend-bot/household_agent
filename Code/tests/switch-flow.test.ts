@@ -84,7 +84,7 @@ test('in a service request at a button step, a typed house search leaves for pro
   const t = await customer('Sita');
   await tap(t, 'menu:property');
   await text(t, '2bhk flat for rent');
-  assert.match(await lastText(t), /Maximum monthly rent\?/);
+  assert.match(await lastText(t), /the most you can pay in a month\?/);
   await text(t, 'Padi'); // an area instead of a budget: any budget, in Padi
   assert.match(await lastText(t), /Padi/);
   assert.equal((await state(t)).step, 'results');

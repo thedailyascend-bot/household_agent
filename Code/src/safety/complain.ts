@@ -45,6 +45,7 @@ const WORDS: Array<[string, RegExp]> = [
   ['late', /\b(late|kept (me )?waiting|very slow|hours late)\b|லேட்|தாமதம்/],
   ['rude', /\b(rude|shout\w*|scold\w*|abus\w*|disrespect\w*|bad behaviou?r|misbehav\w*|arrogant)\b|மரியாதை/],
   ['untidy', /\b(mess(ed|y)?|dirty|untidy|didn'?t clean|not clean\w*)\b|அசுத்தம்/],
+  ['other', /\b(he|she|they|worker|plumber|electrician|carpenter|painter|mechanic|guy|person)\b.{0,12}\b(broke|broken|damaged|spoil\w*|spoilt|scratched|cracked|ruined)\b|உடைச்சு|உடைத்து/],
 ];
 export function reasonFrom(text: string): string | undefined {
   const t = ` ${text.toLowerCase().replace(/’/g, "'")} `

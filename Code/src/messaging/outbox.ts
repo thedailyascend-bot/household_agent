@@ -2,7 +2,7 @@
 import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
 import { bus } from '../events.js';
-import { getContact, insideWindow } from './contacts.js';
+import { type Contact, getContact, insideWindow } from './contacts.js';
 import type { Outbound } from './types.js';
 import { validateOutbound } from './validate.js';
 
@@ -20,6 +20,11 @@ export function setWhatsAppSender(sender: WhatsAppSender | undefined): void {
 export type BeforeReply = (phone: string, msg: Outbound, aboutOther: boolean) => Promise<Outbound>;
 let beforeReply: BeforeReply | undefined;
 export function setBeforeReply(h: BeforeReply | undefined): void { beforeReply = h; }
+
+/** What to send right after a written answer: the same words spoken (conversation/voiceNotes.ts). */
+export type AfterReply = (phone: string, msg: Outbound, aboutOther: boolean) => Promise<Outbound | undefined>;
+let afterReply: AfterReply | undefined;
+export function setAfterReply(h: AfterReply | undefined): void { afterReply = h; }
 
 /** A template inside the window (or on the simulator) goes out free as plain buttons/text. */
 function asSessionMessage(m: Extract<Outbound, { kind: 'template' }>): Outbound {
@@ -71,11 +76,24 @@ export async function send(phone: string, prepared: Outbound, opts: { aboutRef?:
   // Simulated phones have no Meta template approval, so templates always show as their fallback.
   const out: Outbound = isTemplate && (inWindow || contact.channel === 'sim') ? asSessionMessage(msg) : msg;
 
+  const status = await deliver(contact, out, inWindow || isTemplate, opts.aboutRef);
+  if (status === 'sent' && afterReply && !isTemplate) {
+    try {
+      const extra = await afterReply(phone, out, !!opts.aboutRef);
+      if (extra) { validateOutbound(extra); await deliver(contact, extra, inWindow); }
+    } catch (e) { console.warn('Reply not spoken:', (e as Error).message); } // the written answer has gone out already
+  }
+  return status;
+}
+
+/** To the phone, and into the chat's log. */
+async function deliver(contact: Contact, out: Outbound, mayGo: boolean, aboutRef?: string): Promise<SendStatus> {
+  const phone = contact.phone;
   let status: SendStatus = 'sent';
   let error: string | null = null;
   let externalId: string | undefined;
 
-  if (!inWindow && !isTemplate) {
+  if (!mayGo) {
     status = 'blocked_window';
     error = 'Outside the 24-hour window: only an approved template can be sent';
   } else if (contact.channel === 'whatsapp') {
@@ -90,6 +108,6 @@ export async function send(phone: string, prepared: Outbound, opts: { aboutRef?:
   if (status !== 'sent') console.warn(`Message to ${contact.ref} ${status}: ${error}`);
   if (status === 'failed' && !/not configured/i.test(String(error ?? ''))) void import('../ops/teamAlerts.js').then((m) => m.raiseTeamAlert('send_failed', `send_failed:${m.istHour()}`,
     'WhatsApp messages failed to send', String(error ?? '').slice(0, 200)));
-  await storeMessage({ phone, direction: 'out', channel: contact.channel, kind: out.kind, body: out, status, error, externalId, aboutRef: opts.aboutRef });
+  await storeMessage({ phone, direction: 'out', channel: contact.channel, kind: out.kind, body: out, status, error, externalId, aboutRef });
   return status;
 }

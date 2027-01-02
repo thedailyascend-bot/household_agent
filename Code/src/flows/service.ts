@@ -11,13 +11,13 @@ import { categories } from '../members/members.js';
 import { assign, cancelOpen, createRequest, isSettled, openRequestOf, respond } from '../services/engine.js';
 import { specificWhen } from '../services/when.js';
 import { keepPhoto } from '../services/requestChanges.js';
-import { askWhere, lastAreaOf } from '../conversation/askWhere.js';
+import { askOtherArea, askWhere, lastAreaOf } from '../conversation/askWhere.js';
 import { offer, openRequest, registerAction, requestById, reqVars } from '../conversation/actions.js';
-import { cleanJob, keepFacts } from '../services/cleanJob.js';
+import { cleanJob, keepFacts, noLead } from '../services/cleanJob.js';
 import { keepForLater } from './laterNeed.js';
 import { employerOf } from '../employment/hire.js';
 import { areaOf, findPlace, PLACES } from '../services/places.js';
-import { keywordUnderstander, mentionsWork, NOT_OFFERED_NAMES as NAMES, notOffered, splitNeeds, oneLine, understander, urgencyOf, type Module, type Understanding, type Urgency } from '../services/understand.js';
+import { fixTrades, keywordUnderstander, mentionsWork, tradesIn, NOT_OFFERED_NAMES as NAMES, notOffered, splitNeeds, oneLine, understander, urgencyOf, type Module, type Understanding, type Urgency } from '../services/understand.js';
 
 // typed: they wrote the need in their own words, so only what is truly missing is asked (no "when?": today)
 export interface Draft {
@@ -36,9 +36,11 @@ const data = (ctx: Ctx) => ctx.state.data as Draft;
 const catName = (ctx: Ctx, c: { name_en: string; name_ta: string }) => (ctx.lang === 'ta' ? c.name_ta : c.name_en);
 
 async function askWhat(ctx: Ctx, body?: string, keep: Draft = {}): Promise<void> {
+  const again = ctx.state.flow === 'service' && ctx.state.step === 'what';
   const cats = await categories('service');
   await ctx.setState('service', 'what', { ...keep, module: 'service' }); // keep: what they already typed
-  await ctx.reply({ kind: 'list', text: body ?? ctx.t('svc_ask_what'), buttonLabel: ctx.t('menu_button'),
+  if (!body && !again) return ctx.reply(ctx.t('svc_ask_what')); // asked like a person; the list only when their words did not say which
+  await ctx.reply({ kind: 'list', text: body ?? ctx.t('svc_ask_which'), buttonLabel: ctx.t('menu_button'),
     sections: [{ rows: cats.map((c) => ({ id: `svc:cat:${c.id}`, title: catName(ctx, c) })) }] });
 }
 
@@ -137,8 +139,8 @@ function addsNew(text: string, open: { description: string | null; location_name
 /** "Electrician in Padi", "LED bulb in Korattur" */
 export async function needName(ctx: Ctx, d: Draft): Promise<string> {
   const c = (await (await getDb()).query<{ name_en: string; name_ta: string }>('select name_en, name_ta from categories where id = $1', [d.categoryId])).rows[0];
-  const what = d.module === 'shop' && d.description ? oneLine(d.description, 50) : c ? catName(ctx, c) : '';
-  return d.locationName ? ctx.t('need_in', { what, area: d.locationName }) : what;
+  const what = d.module === 'shop' && d.description ? oneLine(noLead(d.description), 50) : c ? catName(ctx, c) : '';
+  return d.locationName && !what.toLowerCase().includes(d.locationName.toLowerCase()) ? ctx.t('need_in', { what, area: d.locationName }) : what;
 }
 /** The other need the question was about (kept with the question, conversation/actions.ts). */
 const draftFor = (ctx: Ctx): Draft | undefined => (ctx.asked ?? (ctx.state.flow === 'confirm' ? ctx.state.data : {}) as { draft?: Draft }).draft;
@@ -302,12 +304,25 @@ async function handle(ctx: Ctx): Promise<void> {
       return next(ctx, { ...d, urgency: u });
     }
     case 'where': {
+      if (id === 'svc:where:other') return askOtherArea(ctx);
       if (id === 'svc:where:last') {
         const last = await lastAreaOf(ctx.phone);
         if (last) return next(ctx, { ...d, lat: last.lat, lng: last.lng, locationName: last.area });
       }
       // The area shown to workers/shops is the nearest locality, never the pin's own label or street address.
       if (ctx.inbound.kind === 'location') return next(ctx, { ...d, lat: ctx.inbound.lat, lng: ctx.inbound.lng, locationName: areaOf(ctx.inbound.lat, ctx.inbound.lng) });
+      // another trade named here ("elctrician ambatur" after "need plumber") is what they want: never the first one sent out
+      const named = text && d.module !== 'shop' ? tradesIn(fixTrades(text)) : [];
+      const other = named.length === 1 ? (await categories('service')).find((c) => c.slug === named[0]) : undefined;
+      if (other && d.categoryId && Number(other.id) !== Number(d.categoryId)) {
+        const p = findPlace(text!), asked: Draft = { module: 'service', categoryId: Number(other.id), description: oneLine(text!), typed: true, urgency: d.urgency, when: d.when };
+        const at = p ? { lat: p.lat, lng: p.lng, locationName: p.name } : {};
+        if (!/\b(also|and|too|as well|both|plus|kooda)\b|கூட|மேலும்/i.test(text!)) return next(ctx, { ...asked, ...at });
+        await keepForLater(ctx.phone, { ...asked, ...at, ...(d.nextNeed ? { nextNeed: d.nextNeed } : {}) });
+        const { nextNeed: _, ...first } = d;
+        await ctx.reply(ctx.t('two_needs', { first: await needName(ctx, first), second: await needName(ctx, asked) }));
+        return next(ctx, { ...first, ...at });
+      }
       const place = text ? findPlace(text) : undefined;
       if (!place) return ctx.reply({ kind: 'location_request', text: ctx.t('svc_bad_where', { areas: PLACES.map((p) => p.name).join(', ') }) }); // a known place outside: conversation/areas.ts
       const more = cleanJob(text); // "5 metres, ambattur ot": the size and the door number are kept too
@@ -399,8 +414,13 @@ registerChoice('job:', async (ctx, id) => {
   if (action === 'no') return respond(alertId, ctx.phone, 'declined');
   if (action === 'pick') {
     const db = await getDb();
-    const a = (await db.query<{ request_id: number }>('select request_id from alerts where id = $1', [alertId])).rows[0];
-    if (a) await assign(Number(a.request_id), { alertId, seekerPhone: ctx.phone });
+    const a = (await db.query<{ request_id: number }>('select a.request_id from alerts a join requests r on r.id = a.request_id where a.id = $1 and r.seeker_phone = $2', [alertId, ctx.phone])).rows[0];
+    if (!a || (await assign(Number(a.request_id), { alertId, seekerPhone: ctx.phone }))) return;
+    // tapped late: someone is booked already, or that person is no longer free. Never silence
+    const r = (await db.query<{ status: string; name: string | null }>(`select r.status, coalesce(m.business_name, m.full_name) as name
+      from requests r left join members m on m.id = r.assigned_member_id where r.id = $1`, [a.request_id])).rows[0];
+    if (r?.status === 'assigned' && r.name) return ctx.reply(ctx.t('pick_late', { name: r.name })); // their number was sent already: not again
+    if (r?.status !== 'offered' || !(await offer(ctx, 'request_status'))) await ctx.reply(ctx.t('act_expired'));
   }
 });
 

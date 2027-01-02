@@ -82,13 +82,13 @@ test('no exact match: the closest options, each saying how it differs, then More
   const s = await search('Kavya', { purpose: 'rent', type: 'flat', bhk: 2, budget: '10000' });
   const first = (await lastOut(s)).body;
   assert.match(first.text, /^No exact match near Ambattur OT yet\. 3 close options:\n\n/);
-  assert.match(first.text, /1\. 2 BHK Flat · for rent · ₹12,000 \/ month · \d+ m\n\(₹2,000 \/ month above your budget\)\nhttp:\/\/localhost:\d+\/h\/[\w-]{24}/);
-  assert.match(first.text, /1 BHK Flat · for rent · ₹9,000 \/ month · \d+ m\n\(1 BHK, you asked for 2 BHK\)\nhttp/);
-  assert.match(first.text, /2 BHK House · for rent · ₹10,000 \/ month · \d+ m\n\(House, you asked for Flat\)\nhttp/);
+  assert.match(first.text, /1\. 2 BHK Flat · for rent · ₹12,000 \/ month · \d+ m\n\(₹2,000 \/ month above your budget\)\nNearby: [^\n]+\nhttp:\/\/localhost:\d+\/h\/[\w-]{24}/);
+  assert.match(first.text, /1 BHK Flat · for rent · ₹9,000 \/ month · \d+ m\n\(1 BHK, you asked for 2 BHK\)\nNearby: [^\n]+\nhttp/);
+  assert.match(first.text, /2 BHK House · for rent · ₹10,000 \/ month · \d+ m\n\(House, you asked for Flat\)\nNearby: [^\n]+\nhttp/);
   assert.deepEqual(ids({ body: first }), ['prop:more', 'prop:area', 'act:yes:property_alert:']);
   await tap(s, 'prop:more');
   const second = (await lastOut(s)).body;
-  assert.match(second.text, /^1 more option near Ambattur OT:\n\n1\. 2 BHK Flat · for rent · ₹9,500 \/ month · 6\.\d km\n\(in [^)]*, a little further away\)\nhttp/);
+  assert.match(second.text, /^1 more option near Ambattur OT:\n\n1\. 2 BHK Flat · for rent · ₹9,500 \/ month · 6\.\d km\n\(in [^)]*, a little further away\)\n(Nearby: [^\n]+\n)?http/);
   assert.deepEqual(ids({ body: second }), ['prop:area', 'act:yes:property_alert:'], 'nothing else is close');
   const all = first.text + second.text;
   for (const not of ['4 BHK', '₹20,000', '₹9,000 / month · 10', 'for sale', '1 BHK House']) assert.ok(!all.includes(not), `${not} is not a close option`);
@@ -100,8 +100,8 @@ test('no exact match: the closest options, each saying how it differs, then More
 test('exact matches come first with no note; close options follow with theirs', async () => {
   const s = await search('Arun', { purpose: 'rent', type: 'flat', bhk: 2, budget: '12000' });
   const msg = (await lastOut(s)).body.text;
-  assert.match(msg, /^3 verified options near Ambattur OT:\n\n1\. 2 BHK Flat · for rent · ₹12,000 \/ month · \d+ m\nhttp/);
-  assert.match(msg, /\n2\. .*\n\(.*\)\nhttp/, 'the second is a close option with its note');
+  assert.match(msg, /^3 verified options near Ambattur OT:\n\n1\. 2 BHK Flat · for rent · ₹12,000 \/ month · \d+ m\nNearby: [^\n]+\nhttp/);
+  assert.match(msg, /\n2\. .*\n\(.*\)\nNearby: [^\n]+\nhttp/, 'the second is a close option with its note');
 });
 
 test('nothing close: the 1 or 2 most like it in the neighbourhood, each saying how it differs', async () => {

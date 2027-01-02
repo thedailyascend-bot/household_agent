@@ -4,11 +4,12 @@
 // this customer for a week (services/engine.ts: CHANGED_PERSON).
 import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
-import { CANCEL, doNow, openRequest, overRequestLimit, registerAction, requestLike, reqVars, setBookingNamed, type LastRequest } from '../conversation/actions.js';
+import { CANCEL, doNow, lastRequest, openRequest, overRequestLimit, registerAction, requestLike, reqVars, setBookingNamed, type LastRequest } from '../conversation/actions.js';
 import { registerSureText, type Ctx } from '../conversation/router.js';
-import { lastOut } from '../conversation/typedTap.js';
-import { dropForAnother, othersNear } from '../services/engine.js';
+import { lastOut, NO, registerTypedTap, shownChoices, YES } from '../conversation/typedTap.js';
+import { dropForAnother, midSentence, othersNear } from '../services/engine.js';
 import { findPlace } from '../services/places.js';
+import { oneLine, tradesIn } from '../services/understand.js';
 import { reasonFrom } from './complain.js';
 import { openMatches, pointsAt, whichMatch, whichOptions, type Match } from './matches.js';
 
@@ -63,6 +64,40 @@ const askChange = (ctx: Ctx, r: Named, others: boolean) => ctx.reply({ kind: 'bu
   { id: `act:yes:cancel_match:${r.id}`, title: ctx.t('chg_btn_cancel') },
   { id: 'act:no', title: ctx.t('chg_btn_keep') },
 ] });
+
+// "no i need some other person" just after "Just cancel" (seen live: the chat started over, with those words as the job):
+// is it the same kind of worker again, or something else? Nobody is asked before they say.
+const SOMEONE = /\b(need|want|send|find|get|give|arrange|venum)\b.{0,20}\b(someone|somebody|(some|new|any) ?(person|one|body|guy|worker))\b( (now|please|pls|sir|madam|fast|urgent(ly)?))*\W*$/i;
+const LATELY_MS = 2 * 86400_000;
+registerAction({
+  name: 'another_person',
+  about: 'Their last request was cancelled or nobody came, and now they want another person without saying which kind: asks if it is the same kind again or something else.',
+  rule: (t) => (ANOTHER.test(t) || SOMEONE.test(t)) && !reasonFrom(t) && !findPlace(t) && !tradesIn(t).length,
+  order: 15, // after change_person: someone booked or waiting comes first
+  plan: async (ctx) => {
+    if (await openRequest(ctx.phone)) return null;
+    const r = await lastRequest(ctx.phone);
+    if (!r || !['cancelled', 'unanswered'].includes(r.status)) return null;
+    const at = (await (await getDb()).query<{ at: Date }>('select updated_at as at from requests where id = $1', [r.id])).rows[0]?.at;
+    return at && clock.now().getTime() - new Date(at).getTime() < LATELY_MS ? { arg: String(r.id) } : null;
+  },
+  run: async (ctx, arg) => {
+    const r = await lastRequest(ctx.phone);
+    if (!r || String(r.id) !== arg) return;
+    const v = reqVars(ctx, r), what = r.module === 'shop' && r.description ? oneLine(r.description, 50) : midSentence(v.category);
+    const yes = ctx.t('same_btn_yes', { category: v.category });
+    await ctx.setState('clarify', 'need', { text: '' });
+    await ctx.reply({ kind: 'buttons', text: ctx.t(r.module === 'shop' ? 'same_q_shop' : 'same_q', { ...v, what }), buttons: [
+      { id: `act:yes:repeat_request:${r.id}`, title: [...yes].length > 20 ? [...yes].slice(0, 19).join('') + '…' : yes }, { id: 'clr:new', title: ctx.t('clr_btn_new') }] });
+  },
+});
+/** That question answered in words: "yes", "no". */
+registerTypedTap(async (ctx) => {
+  if (ctx.state.flow !== 'clarify') return null;
+  const shown = (await shownChoices(ctx.phone))[0]?.options ?? [], same = shown.find((o) => o.id.startsWith('act:yes:repeat_request:')), other = shown.find((o) => o.id === 'clr:new');
+  if (!same || !other) return null;
+  return YES.test(ctx.text.trim()) || /^\W*(yes )?(the )?same\b.{0,12}$/i.test(ctx.text) ? same : NO.test(ctx.text.trim()) ? other : null;
+});
 
 // The two taps. Not offered in the AI's list on their own words: change_person comes first and asks.
 registerAction({

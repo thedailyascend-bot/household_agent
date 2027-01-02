@@ -23,7 +23,7 @@ const SELL = /\b(sell|selling|sale of my|vikka\w*|vikkanum|virk\w*)\b|விற�
 const MINE = /\b(my|our|en|enga|engaloda|ennoda)\b|என்|எங்கள்|எங்க/i;
 /** "i have own house in padi, need to sell it": theirs, without "my" (seen live: taken as another search). */
 const OWNS = /\b(i|we) (have|own|got|want to sell|need to sell|wish to sell|am selling|are selling)\b|\bown (house|flat|home|plot|land|property|villa|apartment)\b/i;
-const NOUN = /\b(property|properties|house|houses|flat|flats|apartment|apartments|villa|plot|plots|land|site|veedu|veedu\w*|vidu|bhk|portion|office space|shop space|godown|warehouse|manai)\b|வீடு|வீட்டை|மனை|நிலம்|சொத்து|ஃப்ளாட்|ஃபிளாட்/i;
+const NOUN = /\b(property|properties|house|houses|flat|flats|apartment|apartments|villa|plot|plots|land|site|veedu|veedu\w*|vidu|bhk|portion|office space|shop space|(?:shop|office) (?:for|on) (?:rent|lease|sale)|godown|warehouse|manai)\b|வீடு|வீட்டை|மனை|நிலம்|சொத்து|ஃப்ளாட்|ஃபிளாட்/i;
 // "buy house paint", "house wiring": a job or an item, not property (unless rent or BHK is said)
 const JOBBY = /\b(paint|painting|painter|wiring|wire|clean\w*|repair\w*|service|servicing|leak\w*|pipe|pipes|plumb\w*|electric\w*|switch|fan|ac|carpent\w*|door|window|tap|medicine|tablet)\b/i;
 const RENT_ONLY_NOUN = /\b(home|room|rooms|pg|hostel)\b|அறை/i; // "room for rent" is property; "buy room freshener" is not
@@ -31,7 +31,7 @@ const RENT_ONLY_NOUN = /\b(home|room|rooms|pg|hostel)\b|அறை/i; // "room fo
 const TYPES: Array<[PType, RegExp]> = [
   ['flat', /\b(flat|flats|apartment|apartments|appartment|apt)\b|ஃப்ளாட்|ஃபிளாட்|அபார்ட்மெண்ட்/i],
   ['plot', /\b(plot|plots|land|site|manai|nilam)\b|மனை|நிலம்/i],
-  ['commercial', /\b(commercial|office|shop space|godown|warehouse|showroom)\b|அலுவலக|குடோன்/i],
+  ['commercial', /\b(commercial|office|shop space|shop (?:for|on) (?:rent|lease|sale)|godown|warehouse|showroom)\b|அலுவலக|குடோன்/i],
   ['house', /\b(house|houses|villa|independent|individual|veedu\w*|vidu|portion)\b|வீடு|வீட்டை/i],
 ];
 const BHK = /\b([1-9])\s*(?:bhk|b\.h\.k|bed ?rooms?|bedroom)\b/i;
@@ -61,9 +61,11 @@ export function readPropertyText(text: string): PropertyRead | null {
   return { want, ptype, bhk, budget: budgetOf(s.replace(BHK, ' ')), place: findPlace(text) };
 }
 
+/** Numbers that are a size, a deposit or a phone number, not the rent or price: "1000 sqft", "advance 50000". */
+const NOT_PRICE = /\d[\d,]*(?:\.\d+)?\s*(?:sq\.?\s*(?:ft|feet|foot|m|yards?)|sqft|sft|square\s*(?:feet|foot|ft)|cents?|grounds?|acres?|feet|ft)\b|\b(?:advance|deposit)\b\W*(?:(?:is|of|rs|amount)\W*)*\d[\d,]*(?:\.\d+)?\s*(?:k|lakhs?|lacs?|l)?\b|\d[\d,]*(?:\.\d+)?\s*(?:k|lakhs?|lacs?|l)?\s*(?:as\s+)?(?:advance|deposit)\b(?!\W*(?:(?:is|of|rs|amount)\W*)*\d)|\b\d{10}\b/gi;
 /** A price in the text: one with a unit (15k, 45 lakh), a ₹/Rs sign, or a plain number of 1000 or more. */
 function budgetOf(s: string): number | undefined {
-  for (const m of s.matchAll(MONEY)) {
+  for (const m of s.replace(NOT_PRICE, ' ').matchAll(MONEY)) {
     const raw = m[0].trim();
     const plain = Number(m[1].replace(/,/g, ''));
     if (!m[2] && !/₹|rs/i.test(raw) && !(plain >= 1000)) continue;

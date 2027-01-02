@@ -36,16 +36,31 @@ export function wantedTime(text: string): string {
 
 export interface When { at: Date; label: string }
 
+/** From 5 pm "This evening" is no longer a time to offer. */
+export const eveningGone = (now = clock.now()): boolean => new Date(now.getTime() + IST).getUTCHours() >= 17;
+
+/** "in 2 hours", "after half an hour" and nothing else: counted from now, to the next 5 minutes. */
+const FROM_NOW = /^\W*(?:(?:come|ok|please|pls|only)\s+)*(?:in|after)\s+(\d{1,2}(?:\.5)?|an|a|one|two|three|half an)\s*(minutes?|mins?|hours?|hrs?)(?:\s+(?:only|please|pls|sir|madam|ok))*\W*$/;
+const COUNT: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, 'half an': 0.5 };
+/** "after 4", "before 6" with no am or pm: a clock time only when nothing that is counted follows ("after 2 coats"). */
+const AFTER_HOUR = String.raw`(?:after|before)\s+\d{1,2}(?:[:.]\d{2})?(?=\s*(?:$|[.,!]|(?:today|tomorrow|tmrw|only|ok|please|pls|sir|madam|in the)\b))`;
+
 /** A wanted time in the text, or undefined if it names none. */
 export function readWhen(text: string, now = clock.now()): When | undefined {
   const t = ` ${wantedTime(text).replace(/\s+/g, ' ').trim()} `;
   const local = new Date(now.getTime() + IST); // "IST clock" in UTC fields
+  const span = FROM_NOW.exec(t);
+  const mins = span ? (COUNT[span[1]!] ?? Number(span[1])) * (span[2]!.startsWith('h') ? 60 : 1) : 0;
+  if (mins >= 5) {
+    const at = new Date(Math.ceil((now.getTime() + mins * 60_000) / 300_000) * 300_000), l = new Date(at.getTime() + IST);
+    return { at, label: `${nameOf(l)}, ${l.getUTCHours() % 12 || 12}:${String(l.getUTCMinutes()).padStart(2, '0')} ${l.getUTCHours() < 12 ? 'am' : 'pm'}` };
+  }
   let dayOffset: number | undefined, dayWord = '';
   const date = dateIn(t, local);
   if (date) { dayOffset = date.offset; dayWord = date.word; }
   else if (/\bday after (tomorrow|tmrw)\b|\bnaalai marunaal\b|நாளை மறுநாள்/.test(t)) dayOffset = 2;
   else if (/\b(tomorrow|tomorow|tommorow|tommorrow|tmrw|tmr|tomo|naalai|nalai|naalaiku|nalaiku|nalaikku|naalaikku)\b|நாளை/.test(t)) dayOffset = 1;
-  else if (/\b(today|tonight|inniku|innaiku|inniki|innaikku|indru|inru)\b|இன்று|இன்னைக்கு/.test(t)) dayOffset = 0;
+  else if (/\b(today|tonight|this (?:morning|afternoon|evening|night)|inniku|innaiku|inniki|innaikku|indru|inru)\b|இன்று|இன்னைக்கு/.test(t)) dayOffset = 0;
   else {
     const few = t.trim().split(' ').length <= 3; // "sat evening", "ok sun"
     const i = DAYS.findIndex((d, k) => {
@@ -61,22 +76,27 @@ export function readWhen(text: string, now = clock.now()): When | undefined {
   let hour: number | undefined, minute = 0, part: string | undefined;
   const NOT_HOUR = String.raw`(?!\s*(?:km|m\b|meter|metre|kg|bhk|pcs|inch|floor|rs|rupees|people|person|\/|-?\d|(?:[a-z]+ )?(?:street|road|nagar|avenue|cross)))`;
   const clockTime = t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])/) ?? t.match(/\b(\d{1,2})(?:[:.](\d{2}))?()\s*(?:mani(?:kku|ku)?|o'? ?clock|மணி)/)
-    ?? t.match(new RegExp(String.raw`\b(?:at|by|around)\s+(\d{1,2})(?:[:.](\d{2}))?\b()${NOT_HOUR}`));
+    ?? t.match(new RegExp(String.raw`\b(?:at|by|around)\s+(\d{1,2})(?:[:.](\d{2}))?\b()${NOT_HOUR}`))
+    ?? (new RegExp(AFTER_HOUR).test(t) ? t.match(/\b(?:after|before)\s+(\d{1,2})(?:[:.](\d{2}))?\b()/) : null);
   // "tomorrow morning 9", "evening 5.30"
   const afterPart = clockTime ?? t.match(new RegExp(String.raw`\b${PART}\s+(\d{1,2})(?:[:.](\d{2}))?\b()${NOT_HOUR}`));
+  // "tomorrow 8": the number after the day is the hour, when nothing that is counted follows
+  const afterDay = afterPart ?? t.match(/\b(?:today|tomorrow|tmrw|tmr|naalai|naalaiku|nalaiku|naalaikku|inniku|innaiku)\s+(\d{1,2})(?:[:.](\d{2}))?()(?=\s*(?:$|[.,!]|(?:only|ok|okay|please|pls|sir|madam)\b))/);
   for (const [re, h, name] of PARTS) if (re.test(t)) { part = name; hour = h; break; }
   let exact = false;
-  if (afterPart) {
-    let h = Number(afterPart[1]);
-    const m = afterPart[2] ? Number(afterPart[2]) : 0, ap = afterPart[3]?.replace(/\./g, '');
+  if (afterDay) {
+    let h = Number(afterDay[1]);
+    const m = afterDay[2] ? Number(afterDay[2]) : 0, ap = afterDay[3]?.replace(/\./g, '');
     if (h <= 23 && m <= 59) {
       if (ap === 'pm' && h < 12) h += 12;
       else if (ap === 'am' && h === 12) h = 0;
       else if (!ap && h < 12 && (part ? part !== 'morning' : h >= 1 && h <= 7)) h += 12; // "at 4" means 4 pm for home visits
+      if (!ap && !part && dayOffset === 0 && h < 12 && h * 60 + m <= local.getUTCHours() * 60 + local.getUTCMinutes()) h += 12; // "today 8", said in the afternoon
       hour = h; minute = m; exact = true;
     }
   }
   if (/\btonight\b/.test(t) && hour === undefined) { hour = 20; part = 'night'; }
+  if (part === 'night' && !exact && dayOffset === 0 && local.getUTCHours() >= 20 && local.getUTCHours() < 23) hour = 23; // "tonight", said at 9 pm
   if (dayOffset === undefined && hour === undefined) return undefined;
   if (bound === 'after') dayOffset! += 1;
 
@@ -84,15 +104,16 @@ export function readWhen(text: string, now = clock.now()): When | undefined {
   if (dayOffset === undefined && at.getTime() <= now.getTime()) at.setTime(at.getTime() + 86400_000); // "5 pm", already past: tomorrow
   if (at.getTime() <= now.getTime()) return undefined; // a time today that has passed
   const l = new Date(at.getTime() + IST);
-  const dayName = (d: Date) => `${SHORT[d.getUTCDay()]![0]!.toUpperCase()}${SHORT[d.getUTCDay()]!.slice(1)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  const dayName = nameOf;
   if (bound === 'after') return { at, label: `after ${dayName(new Date(l.getTime() - 86400_000))}` };
   if (bound === 'before') return { at, label: `before ${dayName(l)}` };
   const h12 = l.getUTCHours() % 12 || 12;
-  const near = exact ? /\b(before|after)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m|p\.m|mani|o)/.exec(t)?.[1] : undefined;
+  const near = exact ? /\b(before|after)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m|p\.m|mani|o)/.exec(t)?.[1] ?? new RegExp(AFTER_HOUR).exec(t)?.[0].split(/\s/)[0] : undefined;
   const clocked = `${near ? `${near} ` : ''}${h12}:${String(l.getUTCMinutes()).padStart(2, '0')} ${l.getUTCHours() < 12 ? 'am' : 'pm'}`;
   return { at, label: `${dayName(l)}, ${exact ? clocked : part ?? clocked}` };
 }
 
+const nameOf = (d: Date) => `${SHORT[d.getUTCDay()]![0]!.toUpperCase()}${SHORT[d.getUTCDay()]!.slice(1)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** "25th dec", "dec 25", "25/12", "on the 25th": how many days from today. */
 function dateIn(t: string, local: Date): { offset: number; word: string } | undefined {

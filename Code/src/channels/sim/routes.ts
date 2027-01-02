@@ -13,6 +13,7 @@ import { skipAndRun } from '../../jobs/queue.js';
 import { getContact, upsertContact } from '../../messaging/contacts.js';
 import { handleInbound } from '../../messaging/inbox.js';
 import { normalizePhone, type InboundContent } from '../../messaging/types.js';
+import { voiceOn } from '../../services/voice.js';
 import { addReadyPerson, checkReady, newSimContact, readyOptions, type ReadyInput } from './ready.js';
 import { fromRoot } from '../../paths.js';
 
@@ -156,9 +157,19 @@ export function simRouter(): Router {
         content = { kind: 'document', file, mime: 'application/pdf', filename: String(b.filename ?? 'document.pdf').slice(0, 80) };
         break;
       }
-      case 'voice': // a voice note, as WhatsApp sends it (not understood yet)
-        content = { kind: 'unsupported', type: 'audio' };
+      case 'voice': { // a voice note recorded in the browser; with no speech key it arrives as on WhatsApp, unheard
+        const m = /^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,(.+)$/.exec(String(b.dataUrl ?? ''));
+        if (!m || !voiceOn()) { content = { kind: 'unsupported', type: 'audio' }; break; }
+        const ext = ({ 'audio/ogg': '.ogg', 'audio/wav': '.wav' } as Record<string, string>)[m[1]!];
+        if (!ext) { res.status(400).json({ error: 'That sound format is not supported' }); return; }
+        const buf = Buffer.from(m[2]!, 'base64');
+        if (buf.length > 5 * 1024 * 1024) { res.status(400).json({ error: 'Voice note over 5 MB' }); return; }
+        const file = `sim-${randomUUID()}${ext}`;
+        mkdirSync(uploadsDir(), { recursive: true });
+        writeFileSync(path.join(uploadsDir(), file), buf);
+        content = { kind: 'audio', file, mime: m[1] };
         break;
+      }
       default:
         res.status(400).json({ error: 'Unknown kind' });
         return;

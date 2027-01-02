@@ -30,6 +30,8 @@ const P = {
   walive: '<path d="M8 2.2a5.8 5.4 0 0 0-5 8.2L2.3 13.6l3.3-.9A5.8 5.4 0 1 0 8 2.2z"/><path d="m5.6 7.8 1.6 1.6 3.2-3.2"/>',
   rupee: '<circle cx="8" cy="8" r="6.3"/><path d="M5.7 5.1h4.6M5.7 6.9h4.6M6.5 5.1c2.5 0 2.5 3.6 0 3.6h-.8l3.3 2.9"/>',
   gift: '<rect x="2.2" y="6" width="11.6" height="3" rx="1"/><path d="M3.2 9v4.8h9.6V9M8 6v7.8M8 6c-.9-2.6-3.8-3-3.8-1.4C4.2 5.6 6 6 8 6zm0 0c.9-2.6 3.8-3 3.8-1.4 0 1-1.8 1.4-3.8 1.4z"/>',
+  ask: '<path d="M2.5 3.5h11v7.5H8l-3 2.5V11H2.5z"/><path d="M8 5.2l.7 1.4 1.5.6-1.5.7L8 9.3l-.7-1.4-1.5-.7 1.5-.6z"/>',
+  send: '<path d="M8 13V3.2M3.8 7.2 8 3l4.2 4.2"/>',
   overview: '<path d="M2.5 7 8 2.5 13.5 7v6.5h-4v-4h-3v4h-4z"/>',
   chats: '<path d="M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z"/><path d="M5.5 6.5h5M5.5 8.5h3"/>',
   support: '<path d="M2.5 9V8a5.5 5.5 0 0 1 11 0v1"/><rect x="1.8" y="8.5" width="2.8" height="4" rx="1.2"/><rect x="11.4" y="8.5" width="2.8" height="4" rx="1.2"/><path d="M12.8 12.5c0 1.2-1.4 1.8-3.3 1.8"/>',
@@ -284,6 +286,7 @@ export function summarize(b) {
     case 'location': return `📍 ${b.name || ''} ${b.lat?.toFixed(4)}, ${b.lng?.toFixed(4)}`;
     case 'contact': return `👤 Contact: ${b.name} · ${b.number}`;
     case 'image': return b.private ? '📷 photo (moved to private storage)' : `📷 photo${b.caption ? ': ' + b.caption : ''}`;
+    case 'audio': return b.heard ? `🎤 "${b.heard}"${b.answer ? ` (they said ${b.answer === 'yes' ? 'correct' : 'not correct'})` : ''}` : '🎤 voice note';
     case 'buttons': return b.text;
     case 'list': return b.text;
     case 'location_request': return `${b.text}\n[asks for location]`;
@@ -697,6 +700,7 @@ async function init() {
   es.addEventListener('open', () => { if (lost) { lost = false; toast('Back online. Everything is up to date.', 'ok'); live(); } sync('live'); });
   es.addEventListener('error', () => { lost = true; sync('lost'); });
   import('./ux.js').then((m) => m.setup());
+  import('./ask.js').then((m) => m.setup());
   import('./bell.js').then(async (m) => { await m.setup(); bell = m; });
   try { const back = sessionStorage.getItem('hh.back'); sessionStorage.removeItem('hh.back'); if (back && !location.hash) history.replaceState(null, '', back); } catch { /* ignore */ }
   es.addEventListener('clock', (e) => { showClock(JSON.parse(e.data)); live(); });

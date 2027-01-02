@@ -1,6 +1,6 @@
 // Phase 11 tests: the public website on the webhook port (the pages Razorpay asks for + the privacy
 // policy), figures taken from the code's constants, missing business details shown (never invented),
-// values escaped, no cookies/forms, not on the local port; short consent notice v5 with the policy link in the chosen language.
+// values escaped, no cookies/forms, not on the local port; short consent notice v6 (the full one under Read more) with the policy link in the chosen language.
 Object.assign(process.env, {
   DATA_DIR: 'memory', DATABASE_URL: '', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '',
   META_APP_SECRET: 'test-app-secret', META_VERIFY_TOKEN: 'test-verify', META_PHONE_NUMBER_ID: '', META_ACCESS_TOKEN: '',
@@ -86,8 +86,8 @@ test('business details: shown when set (escaped), "not set yet" when missing —
   assert.equal(s.privacy.privacyPolicyUrl, 'https://example.in/privacy');
 });
 
-test('consent notice v5: short, one language, policy and terms by link (English and Tamil pages)', () => {
-  assert.equal(CONSENT_VERSION, '2026-12-v5');
+test('consent notice v6, the full text under Read more: one language, policy and terms by link (English and Tamil pages)', () => {
+  assert.equal(CONSENT_VERSION, '2027-01-v6');
   const en = consentNotice('en'), ta = consentNotice('ta');
   assert.match(en, /never store your Aadhaar number/);
   assert.match(en, /Data Protection Board of India/);
@@ -136,10 +136,11 @@ test('the notice fits one WhatsApp button message even with long real details, i
   const { phone } = await (await post('/sim/api/phones', { name: 'Notice reader' })).json();
   await post(`/sim/api/phones/${phone}/inbound`, { kind: 'text', text: 'hi' });
   await post(`/sim/api/phones/${phone}/inbound`, { kind: 'choice', id: 'consent:lang:ta', title: 'தமிழ்' });
+  await post(`/sim/api/phones/${phone}/inbound`, { kind: 'text', text: 'சமையலறையில் குழாய் கசிவு, பிளம்பர் வேண்டும்' });
   const { getDb } = await import('../src/db/index.js');
-  const out = (await (await getDb()).query<any>("select body from messages where phone = $1 and direction = 'out' order by id", [phone])).rows.map((r) => r.body);
+  const out = (await (await getDb()).query<any>("select body from messages where phone = $1 and direction = 'out' order by id", [phone])).rows.map((r) => r.body).filter((b: any) => b.buttons?.some((x: any) => x.id.startsWith('consent:')));
   assert.equal(out.length, 2);
   assert.deepEqual(out[0].buttons.map((b: any) => b.title), ['English', 'தமிழ்']);
-  assert.match(out[1].text, /^\*Household Agent: தொடங்கும் முன்\*/);
-  assert.deepEqual(out[1].buttons.map((b: any) => b.id), ['consent:yes:ta', 'consent:no:ta']);
+  assert.match(out[1].text, /^தொடங்கும் முன்/);
+  assert.deepEqual(out[1].buttons.map((b: any) => b.id), ['consent:yes:ta', 'consent:no:ta', 'consent:more:ta']);
 });

@@ -4,9 +4,11 @@
 import { getDb } from '../db/index.js';
 import { t, type Lang, type TextKey } from '../i18n.js';
 import { clock } from '../clock.js';
+import { eveningGone } from '../services/when.js';
 import { send } from '../messaging/outbox.js';
 import { isStatusQuestion, lastRequest, offer, registerAction, requestById, reqVars, type LastRequest } from '../conversation/actions.js';
 import { registerSureText, type Ctx } from '../conversation/router.js';
+import { seenUpTo } from '../conversation/turn.js';
 import { midSentence, openRequestOf } from '../services/engine.js';
 import { reasonFrom } from './complain.js';
 import { current, openMatches, pointsAt, whichMatch, whichOptions } from './matches.js';
@@ -51,7 +53,7 @@ async function askWorker(r: LastRequest): Promise<boolean> {
     [w.phone, `%eta:${w.id}:%`, `%${t(w.lang, 'eta_waiting').slice(0, 20)}%`, new Date(clock.now().getTime() - 30 * 60_000)])).rows.length;
   if (lately) return true;
   return (await send(w.phone, { kind: 'buttons', text: t(w.lang, 'eta_waiting', { category: w.lang === 'ta' ? w.cat_ta : w.cat_en, area: r.location_name ?? '' }),
-    buttons: [['h1', 'eta_h1'], ['h2', 'eta_h2'], ['eve', 'eta_eve']].map(([c, k]) => ({ id: `eta:${w.id}:${c}`, title: t(w.lang, k as TextKey) })) })) === 'sent';
+    buttons: [['h1', 'eta_h1'], ['h2', 'eta_h2'], eveningGone() ? ['h3', 'eta_h3'] : ['eve', 'eta_eve']].map(([c, k]) => ({ id: `eta:${w.id}:${c}`, title: t(w.lang, k as TextKey) })) })) === 'sent';
 }
 
 // "vera aal venum" while nobody is chosen yet: we are still looking, and that is the answer
@@ -86,7 +88,7 @@ async function tellStatus(ctx: Ctx, r: LastRequest): Promise<void> {
     buttons: free.map((f) => ({ id: `job:pick:${f.id}`, title: [...f.name].slice(0, 20).join('') })) });
   if (!who) return ctx.reply(ctx.t(`act_st_${r.status}` as TextKey, reqVars(ctx, r)));
   const vars = { ...reqVars(ctx, r), name: who.name, phone: phoneText(who.phone) };
-  const body = (await db.query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [ctx.phone])).rows[0]?.body;
+  const body = (await db.query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' and kind <> 'audio' and id < $2 order by id desc limit 1", [ctx.phone, seenUpTo(ctx.phone)])).rows[0]?.body;
   const last = String((typeof body === 'string' ? JSON.parse(body) : body)?.text ?? '');
   const shop = r.module === 'shop';
   // [Find someone else]. They said nobody answers, or asked before: the tap (or a typed "yes") does it at once.

@@ -63,7 +63,7 @@ Remove-Item Env:DATABASE_URL
    $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
    ```
 
-   Optional, the same as in `.env`: `AGENT_NAME`, `LAUNCH_AREA`, `GRIEVANCE_OFFICER_NAME`, `GRIEVANCE_OFFICER_EMAIL`, `COMPANY_LEGAL_NAME`, `CONTACT_EMAIL`, `ANTHROPIC_API_KEY`, `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` (test mode), the `META_*` keys, and `PUBLIC_SITE_URL` if you add your own domain. Without `PUBLIC_SITE_URL` the site uses its `*.vercel.app` address.
+   Optional, the same as in `.env`: `AGENT_NAME`, `LAUNCH_AREA`, `GRIEVANCE_OFFICER_NAME`, `GRIEVANCE_OFFICER_EMAIL`, `COMPANY_LEGAL_NAME`, `CONTACT_EMAIL`, `ANTHROPIC_API_KEY`, `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` (voice notes), `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` (test mode), the `META_*` keys, and `PUBLIC_SITE_URL` if you add your own domain. Without `PUBLIC_SITE_URL` the site uses its `*.vercel.app` address.
 4. Click **Deploy**. Open `https://YOUR-APP.vercel.app/health`. It should show `{"ok":true}`.
 5. Sign in at `https://YOUR-APP.vercel.app/login` with the admin from step 2. The simulator is at `/sim`.
 

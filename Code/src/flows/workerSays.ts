@@ -10,10 +10,10 @@ import { send } from '../messaging/outbox.js';
 import type { Outbound } from '../messaging/types.js';
 import { raiseTeamAlert } from '../ops/teamAlerts.js';
 import { releaseJob, respond, runRound } from '../services/engine.js';
-import { lastOut } from '../conversation/typedTap.js';
+import { lastOut, shownChoices } from '../conversation/typedTap.js';
 import { openMatches } from '../safety/matches.js';
 import { keywordUnderstander } from '../services/understand.js';
-import { readWhen } from '../services/when.js';
+import { eveningGone, readWhen } from '../services/when.js';
 import { named } from '../safety/matches.js';
 
 interface MyJob { alert_id: number; request_id: number; status: string; module: string; description: string | null; area: string | null; cat_en: string; cat_ta: string; me: string; customer: string | null; seeker: string; lang: Lang; my_ref: string; eta: string | null; touched_at: Date; preferred_label: string | null }
@@ -100,12 +100,14 @@ registerAction({
 const IST = 5.5 * 3600_000;
 const NUM: Record<string, number> = { one: 1, two: 2, three: 3, half: 0.5, a: 1, an: 1, 'half an': 0.5, 'one and half': 1.5, oru: 1, rendu: 2, arai: 0.5 };
 const SPAN = /\b(\d{1,3}(?:\.5)?|one and half|half an|half|one|two|three|an|a|oru|rendu|arai)\s*(?:to\s*(\d{1,3})\s*)?(minutes?|mins?|min|nimisham|nimidam|hours?|hrs?|hr|mani ?neram|மணி ?நேர\S*|நிமிட\S*)/i;
-const FILLER = /\b(i|we|will|ill|i'll|can|be|there|reach|come|coming|within|in|by|about|around|after|at|only|sir|madam|ok|okay|yes|late|vandhuduven|varen|varren|vandhu|kulla|la|more|take|it|takes|need|today|the|to|am|minimum|max|maximum|approximately|approx)\b/gi;
+const FILLER = /\b(between|from|and|or|this|i|we|will|ill|i'll|can|be|there|reach|come|coming|within|in|by|about|around|after|at|only|sir|madam|ok|okay|yes|late|vandhuduven|varen|varren|vandhu|kulla|la|more|take|it|takes|need|today|the|to|am|minimum|max|maximum|approximately|approx)\b/gi;
 
 const clockLabel = (at: Date) => {
   const l = new Date(at.getTime() + IST), h = l.getUTCHours();
   return `${h % 12 || 12}:${String(l.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 };
+/** "4 to 5", "between 10 and 11": the customer is told the later one, as that is a promise. */
+const lastOfRange = (text: string) => text.replace(/(?:\b(?:between|from)\s+)?(?<![\d:.])(?:1[0-2]|[1-9])(?:[:.]\d{2})?\s*(?:am|pm)?\s*(?:-|–|to|or|and)\s*(?=\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|mani|மணி)?\W*$)/i, ' at ');
 /** The time a worker says they can reach, as a clock time that stays right when read later; or undefined. */
 export function readEta(text: string, now = clock.now()): string | undefined {
   const s = SPAN.exec(text.toLowerCase());
@@ -115,7 +117,15 @@ export function readEta(text: string, now = clock.now()): string | undefined {
     if (mins < 5 || mins > 12 * 60) return undefined;
     return clockLabel(new Date(Math.ceil((now.getTime() + mins * 60_000) / 300_000) * 300_000)); // to the next 5 minutes
   }
-  return readWhen(text, now)?.label;
+  return readWhen(lastOfRange(text), now)?.label;
+}
+/** "4:30" or "5" typed right after we asked when they can reach: the next such time in working hours. */
+export function bareEta(text: string, now = clock.now()): string | undefined {
+  const m = /^\W*(\d{1,2})(?:[:. ](\d{2}))?\W*$/.exec(text);
+  if (!m || Number(m[1]) < 1 || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return undefined;
+  const h = Number(m[1]), at = `${h}:${m[2] ?? '00'}`;
+  const today = h > 12 ? undefined : (h >= 6 && h < 12 && readWhen(`today ${at} am`, now)) || ((h <= 9 || h === 12) && readWhen(`today ${at} pm`, now)) || undefined;
+  return today ? today.label : readEta(`at ${at}`, now);
 }
 const ON_WAY = /^\W*(i am |i'?m |im |i have |i )?(on (the|my) way|started|reached|arrived|coming now|leaving now|vandhutu iruk\w*|vandhuten|kilambit\w*|வந்துட்டு இருக்\S*|வந்துவிட்டேன்|கிளம்பி\S*)\W*(sir|madam)?\W*$/i;
 
@@ -127,18 +137,39 @@ async function tellEta(ctx: Ctx, j: MyJob, eta: string): Promise<void> {
   await send(j.seeker, j.status === 'offered' ? { kind: 'buttons', text, buttons: [{ id: `job:pick:${j.alert_id}`, title: t(j.lang, 'btn_choose') }] } : { kind: 'text', text }, { aboutRef: j.my_ref });
 }
 
+/** "late by 30 mins" is counted from the time they gave, never from now: that could tell the customer an earlier time. */
+const LATE_BY = /\blate\s+(?:by|for|around|about)?\s*(?:\d|half|one|two|an?\b)|\b(?:minutes?|mins?|hours?|hrs?|hour)\s+(?:late|delay)/i;
+export function laterThan(promised: string | null, text: string, now = clock.now()): string | undefined {
+  const s = SPAN.exec(text.toLowerCase());
+  if (!s) return undefined;
+  const mins = (Number(s[2] ?? s[1]) || NUM[s[1]!] || 0) * (/^(h|mani|மணி)/.test(s[3]!) ? 60 : 1);
+  if (mins < 5 || mins > 12 * 60) return undefined;
+  const at = promised && /\d:\d\d/.test(promised) ? readWhen(promised, now)?.at : undefined, dated = promised?.includes(',');
+  // a time without a day was for the same day: read as tomorrow, it has passed
+  const from = at && (dated || at.getTime() - now.getTime() < 12 * 3600_000) ? at : now;
+  const to = new Date(Math.ceil((from.getTime() + mins * 60_000) / 300_000) * 300_000), day = (d: Date) => Math.floor((d.getTime() + IST) / 86400_000);
+  return day(to) === day(now) ? clockLabel(to) : `${new Date(to.getTime() + IST).toUTCString().replace(/^(\w+), 0?(\d+) (\w+).*$/, '$1 $2 $3')}, ${clockLabel(to)}`;
+}
+/** "running late", with no time: the customer needs one, so it is asked. */
+const LATE_ONLY = /^\W*(?:(?:sorry|sir|madam|i|am|i'?m|im|will|i'?ll|be|is|getting|running|little|bit|a|may|might|today|ok)\W+)*(?:late|delay(?:ed)?)(?:\W+(?:sir|madam|sorry|today|aagum|agum|aaguthu|little|bit))*\W*$|^\W*(?:கொஞ்சம் )?(?:தாமதம்|லேட்)\S*(?: ஆகும்)?\W*$/i;
+const askWhen = (ctx: Ctx, j: MyJob) => ctx.reply({ kind: 'buttons', text: ctx.t('eta_waiting', label(ctx, j)), buttons: [
+  { id: `eta:${j.alert_id}:h1`, title: ctx.t('eta_h1') }, { id: `eta:${j.alert_id}:h2`, title: ctx.t('eta_h2') },
+  eveningGone() ? { id: `eta:${j.alert_id}:h3`, title: ctx.t('eta_h3') } : { id: `eta:${j.alert_id}:eve`, title: ctx.t('eta_eve') }] });
+
 registerChoice('eta:', async (ctx, id) => {
   const [, alertId, code] = id.split(':');
   const j = (await myJobs(ctx.phone)).find((x) => String(x.alert_id) === alertId);
   if (!j) return ctx.reply(ctx.t('job_closed'));
-  const words: Record<string, string> = { h1: '1 hour', h2: '2 hours', h3: '3 hours', eve: 'evening', tmrw: 'tomorrow morning' };
-  const eta = words[code!] && readEta(words[code!]!);
-  if (eta) await tellEta(ctx, j, eta);
+  const words: Record<string, string> = { h1: '1 hour', h2: '2 hours', h3: '3 hours', tmrw: 'tomorrow morning' };
+  // "This evening" tapped after the evening began must not become tomorrow evening
+  const eta = code === 'eve' ? readWhen('today evening')?.label : words[code!] && readEta(words[code!]!);
+  if (eta) return tellEta(ctx, j, eta);
+  if (code === 'eve') await askWhen(ctx, j);
 });
 
 /** "yes available", "i am free", "ok will come" to a job alert that still waits: the same as tapping [Available], even
  *  when we talked about something else in between. "not free", "busy": the same as [Not now]. */
-const AVAIL = /^(?:(?:yes|yeah|ya|ok|okay|sure|aama|sari|seri|sir|madam)[\s,.!]*)*(?:(?:i am|i'?m|im|am|i|naan|we are|we|it is|it's)\s+)?(?:available|free|ready|interested|have it|have (?:this|that|stock|them)|in stock|(?:can|will)\s+(?:come|do|go|take|attend|give)|coming|varen|varren|varuven|vandhuduven|mudiyum|panren|pannuven|irukku|தயார்|வர்றேன்|வருகிறேன்|முடியும்|இருக்கு)(?:\s+(?:now|today|it|this|the|job|work|sir|madam|and|do|for|tomorrow|pannidren|ok))*[\s.!]*$/iu;
+const AVAIL = /^(?:(?:yes|yeah|ya|ok|okay|sure|aama|sari|seri|sir|madam)[\s,.!]*)*(?:(?:i am|i'?m|im|am|i|naan|we are|we|it is|it's)\s+)?(?:available|free|ready|interested|(?:have|got)(?: (?:it|this|that|stock|them))?|in stock|stock iruk\w*|(?:can|will)\s+(?:come|do|go|take|attend|give)|coming|varen|varren|varuven|vandhuduven|mudiyum|panren|pannuven|irukku|தயார்|வர்றேன்|வருகிறேன்|முடியும்|இருக்கு)(?:\s+(?:now|today|it|this|the|job|work|sir|madam|and|do|for|tomorrow|pannidren|ok))*[\s.!]*$/iu;
 const BUSY = /^(?:(?:no|sorry|illa|sir|madam)[\s,.!]*)*(?:(?:i am|i'?m|im|am|i|naan|we are|we)\s+)?(?:not (?:available|free|possible|interested|today|now|in stock)|busy|on leave|out of station|(?:do not|don'?t|dont) have(?: it| this| stock)?|(?:can'?t|cannot|cant|will not|won'?t)(?: (?:come|do|go|take))?|mudiyadhu|mudiyathu|mudiyala|illai|stock illa\w*|முடியாது|இல்லை)(?:\s+(?:now|today|it|this|the|job|work|sir|madam))*[\s.!]*$/iu;
 const SAYS_YES = /^(yes|yeah|ya|ok|okay|s|aama|aam|sari|seri|ஆம்|ஆமா|சரி)[\s.!]*(sir|madam)?[\s.!]*$/i, SAYS_NO = /^(no|illa|illai|vendam|இல்லை|வேண்டாம்)[\s.!]*(sir|madam)?[\s.!]*$/i;
 async function waitingAlerts(phone: string): Promise<{ id: number; cat_en: string; cat_ta: string; area: string | null; description: string | null }[]> {
@@ -203,14 +234,33 @@ registerSureText(async (ctx) => {
 }, 9);
 
 const DAY_WORDS = /\b(tomorrow|tmrw|morning|afternoon|evening|night|naalaiku?|kaalai|maalai|(sun|mon|tues|wednes|thurs|fri|satur)day|\d{1,2}([:.]\d\d)?\s*(am|pm|mani|o'?clock)?)\b/gi;
+const TIME_TA = /நாளைக்கு|நாளை|இன்றைக்கு|இன்று|காலை|மதியம்|மாலை|இரவு|மணிக்குள்|மணிக்கு|மணி|வருவேன்|வருகிறேன்|வர்றேன்|வர முடியும்/g;
 /** Nothing but a time in the words; "plumber tomorrow 10am" from a worker is a need of their own. */
-const onlyTime = (text: string): boolean => text.replace(SPAN, ' ').replace(FILLER, ' ').replace(DAY_WORDS, ' ').replace(/[^\p{L}]+/gu, ' ').trim().split(' ').filter(Boolean).length <= 1;
+const onlyTime = (text: string): boolean => text.replace(SPAN, ' ').replace(FILLER, ' ').replace(DAY_WORDS, ' ').replace(TIME_TA, ' ').replace(/[^\p{L}\p{M}]+/gu, ' ').trim().split(' ').filter(Boolean).length <= 1;
 const saysWhen = async (ctx: Ctx): Promise<boolean> => {
   const text = ctx.text.trim();
   if (/[?？]/.test(text) || text.split(/\s+/).length > 9 || CANT.test(text)) return false;
-  const way = ON_WAY.test(text), eta = way ? undefined : readEta(text);
-  if (!way && !eta) return false;
-  if (!way && !onlyTime(text)) return false;
+  const lateBy = LATE_BY.test(text) && onlyTime(text);
+  if (lateBy || LATE_ONLY.test(text)) {
+    const mine = (await myJobs(ctx.phone)).filter((j) => j.status === 'assigned'), j = mine[0];
+    if (j) {
+      const later = lateBy ? laterThan(j.eta, text) : undefined;
+      await (later ? tellEta(ctx, j, later) : askWhen(ctx, j));
+      return true;
+    }
+  }
+  const way = ON_WAY.test(text);
+  // just asked, or just told "we have told the customer: 5 pm" and now they correct it
+  const asked = !way && ((await shownChoices(ctx.phone)).some((m) => m.options.some((o) => o.id.startsWith('eta:'))) || String((await lastOut(ctx.phone))?.text ?? '').startsWith(ctx.t('eta_thanks').slice(0, 25)));
+  const bare = asked && /^\W*\d/.test(text) ? bareEta(text) : undefined;
+  const eta = way ? undefined : bare ?? readEta(text);
+  if (!way && !eta) {
+    // a time we cannot use ("this evening", said at 10 pm): asked again, never guessed
+    const j = asked && text.search(DAY_WORDS) >= 0 && onlyTime(text) ? (await myJobs(ctx.phone))[0] : undefined;
+    if (j) await askWhen(ctx, j);
+    return !!j;
+  }
+  if (!way && !bare && !onlyTime(text)) return false;
   const jobs = await myJobs(ctx.phone);
   if (!jobs.length || (await keywordUnderstander.understand(text))) return false;
   // the job talked about last: the one they were just asked about, or just chosen for
