@@ -15,6 +15,8 @@ export type Outbound =
   | { kind: 'location'; lat: number; lng: number; name?: string; address?: string }
   /** url: a public link; or file: a file in the files folder (uploaded to Meta for real phones). */
   | { kind: 'image'; url?: string; file?: string; caption?: string }
+  /** A voice note (voice: true, Ogg Opus) or a plain sound; file = name in the uploads folder. Follows the same words in writing. */
+  | { kind: 'audio'; file: string; voice: boolean }
   | { kind: 'document'; url?: string; file?: string; filename: string; caption?: string }
   /**
    * Meta-approved template, needed for real phones outside the 24-hour window (job alerts).
@@ -29,6 +31,7 @@ export type InboundContent =
   | { kind: 'location'; lat: number; lng: number; name?: string; address?: string }
   | { kind: 'image'; file: string; mime?: string; caption?: string } // file = name in the uploads folder
   | { kind: 'document'; file: string; mime: string; filename?: string; caption?: string } // a PDF (company certificates)
+  | { kind: 'audio'; file: string; mime?: string }           // a voice note; file = name in the uploads folder
   | { kind: 'contact'; name: string; number: string }        // a contact card shared from the phone book (first one)
   | { kind: 'unsupported'; type: string };
 

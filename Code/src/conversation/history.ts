@@ -2,6 +2,7 @@
 // numbers, links and the names of people and shops are taken out, and anything typed while joining as a member
 // is never included (contacts.chat_from, migration 0029).
 import { getDb } from '../db/index.js';
+import { seenUpTo } from './turn.js';
 
 /** Flows where people type personal details. Nothing said there is shown to the AI later. */
 export const PRIVATE_FLOWS = new Set(['register', 'support', 'photo', 'appeal', 'jobs', 'hire', 'delete']);
@@ -37,11 +38,11 @@ export async function chatHistory(phone: string, redact: (s: string) => string):
   const db = await getDb();
   const rows = (await db.query<{ direction: string; body: any }>(
     `select m.direction, m.body from messages m join contacts c on c.phone = m.phone
-     where m.phone = $1 and m.id > c.chat_from order by m.id desc limit ${LAST}`, [phone])).rows;
+     where m.phone = $1 and m.id > c.chat_from and m.id < $2 order by m.id desc limit ${LAST}`, [phone, seenUpTo(phone)])).rows;
   if (rows[0]?.direction === 'in') rows.shift(); // the message being answered
   const clean = (b: any) => {
     const o = typeof b === 'string' ? JSON.parse(b) : b;
-    let s = String(o?.text ?? o?.fallbackText ?? o?.caption ?? o?.title ?? (o?.kind === 'location' ? '(a location)' : o?.kind === 'image' ? '(a photo)' : ''));
+    let s = String(o?.text ?? o?.fallbackText ?? o?.caption ?? o?.title ?? (o?.answer === 'yes' ? o.heard : undefined) ?? (o?.kind === 'location' ? '(a location)' : o?.kind === 'image' ? '(a photo)' : ''));
     s = redact(s).replace(/[*_]/g, '').replace(/\s+/g, ' ').trim();
     return [...s].length > ONE ? `${[...s].slice(0, ONE).join('')}…` : s;
   };

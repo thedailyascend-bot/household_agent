@@ -194,13 +194,13 @@ test('a typed property request asks only what it did not say (bedrooms, budget),
   const phone = await customer('Rent seeker');
   const calls = await aiCalls(); const n = sent.length;
   await text(phone, 'i need to house for rent');
-  assert.match((await lastOut(phone)).body.text, /How many bedrooms\?/);
+  assert.match((await lastOut(phone)).body.text, /How many bedrooms would be comfortable/);
   await tap(phone, 'prop:b:any');
-  assert.match((await lastOut(phone)).body.text, /Maximum monthly rent\?/);
+  assert.match((await lastOut(phone)).body.text, /the most you can pay in a month\?/);
   await text(phone, 'any');
   const ask = await lastOut(phone);
   assert.equal(ask.body.kind, 'location_request');
-  assert.match(ask.body.text, /^Looking for: House to rent\.\nWhich area\?/);
+  assert.match(ask.body.text, /^Got it: House to rent\.\nWhich area\?/);
   assert.deepEqual(await state(phone), { flow: 'property', step: 's_where' });
   await text(phone, 'Padi');
   assert.match(JSON.stringify((await lastOut(phone)).body), /Padi/, 'searched in Padi');
@@ -210,13 +210,13 @@ test('a typed property request asks only what it did not say (bedrooms, budget),
   const p2 = await customer('Flat seeker');
   await text(p2, '2bhk flat vaadagaiku Padi la 15k');
   const all = JSON.stringify(await outs(p2));
-  assert.ok(!all.includes('Looking for'), 'area given: no question');
+  assert.ok(!all.includes('Which area?'), 'area given: no question');
   assert.match(all, /Padi/);
   assert.equal(sent.length, n);
   // the same in Tamil
   const p3 = await customer('Tamil seeker');
   await text(p3, 'வாடகைக்கு வீடு வேண்டும்');
-  assert.equal((await lastOut(p3)).body.kind, 'list'); // bedrooms first
+  assert.deepEqual((await lastOut(p3)).body.buttons.map((b: any) => b.id), ['prop:b:1', 'prop:b:2', 'prop:b:3']); // bedrooms first
   await tap(p3, 'prop:b:2'); await text(p3, '12000');
   assert.equal((await lastOut(p3)).body.kind, 'location_request');
   assert.equal(sent.length, n);
@@ -254,7 +254,7 @@ test('the same question again gets the saved answer: no AI call, cost 0, recorde
   await text(a, 'Is this app safe to use?');
   assert.equal(sent.length, n + 1);
   const first = (await lastOut(a)).body;
-  assert.equal(first.kind, 'list', 'the answer comes with the menu in one message');
+  assert.equal(first.kind, 'text', 'just the answer, like a person: no menu under it');
   assert.equal(first.text, 'Joining is free. Now send your full name to carry on.');
   assert.ok(!JSON.stringify(first).includes('Hello! I am'), 'no repeated greeting');
   const b = await customer('Second asker');
@@ -282,14 +282,14 @@ test('typed worker and item requests ask only the area: no "when?" step, no AI c
   await text(w, 'fan not working');
   const ask = await lastOut(w);
   assert.equal(ask.body.kind, 'location_request', 'straight to the area');
-  assert.match(ask.body.text, /^Looking for: Electrician · Today\.\nWhich area\?/);
+  assert.match(ask.body.text, /^Got it: Electrician · Today\.\nWhich area\?/);
   await text(w, 'Korattur');
   const r = await req(w);
   assert.deepEqual([r.module, r.urgency, r.location_name], ['service', 'today', 'Korattur']);
 
   const i = await customer('Pipe');
   await text(i, 'need 2 metre PVC pipe');
-  assert.match((await lastOut(i)).body.text, /^Looking for: Hardware shop: need 2 metre PVC pipe\./);
+  assert.match((await lastOut(i)).body.text, /^Got it: Hardware shop: need 2 metre PVC pipe\./);
   await text(i, 'Padi');
   assert.equal((await req(i)).module, 'shop');
 
@@ -308,9 +308,8 @@ test('the area of the last request is offered as one tap, for workers, items and
   await text(p, 'need carpenter for cupboard');
   const ask = await lastOut(p);
   assert.equal(ask.body.kind, 'buttons');
-  assert.match(ask.body.text, /Carpenter · Today[\s\S]*Or tap your last area/);
-  assert.deepEqual(ask.body.buttons.map((b: any) => b.id), ['svc:where:last']);
-  assert.equal(ask.body.buttons[0].title, '📍 Avadi');
+  assert.match(ask.body.text, /Carpenter · Today[\s\S]*Is it Avadi again, like last time\?/);
+  assert.deepEqual(ask.body.buttons.map((b: any) => [b.id, b.title]), [['svc:where:last', 'Yes, Avadi'], ['svc:where:other', 'Another area']]);
   await tap(p, 'svc:where:last');
   assert.equal((await req(p)).location_name, 'Avadi');
   // typing another area still works
@@ -322,7 +321,7 @@ test('the area of the last request is offered as one tap, for workers, items and
   await text(p, 'cancel');
   await text(p, 'flat for rent');
   await tap(p, 'prop:b:any'); await text(p, '-');
-  assert.deepEqual((await lastOut(p)).body.buttons.map((b: any) => b.title), ['📍 Padi']);
+  assert.deepEqual((await lastOut(p)).body.buttons.map((b: any) => b.title), ['Yes, Padi', 'Another area']);
   await tap(p, 'prop:where:last');
   assert.match(JSON.stringify((await lastOut(p)).body), /Padi/);
 });

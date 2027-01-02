@@ -154,7 +154,7 @@ test('support: their words go to the team, the answer comes back here, and "ok" 
   assert.deepEqual((await (await post(`/admin/api/support/${w}/profile`, { memberId: m.id, business_name: 'Balaji Pipes', experience_years: '12' })).json()).changed.sort(), ['business_name', 'experience_years']);
   assert.equal((await row(w)).business_name, 'Balaji Pipes'); assert.match(await said(w), /updated your details/);
   assert.equal((await post(`/admin/api/support/${w}/close`)).status, 200); assert.equal((await post(`/admin/api/support/${w}/close`)).status, 409);
-  await text(w, 'hi'); assert.equal((await last(w)).kind, 'list', 'after it is done, "hi" is the menu again');
+  await text(w, 'hi'); assert.deepEqual((await last(w)).buttons.map((b: any) => b.id), ['menu:profile', 'menu:service', 'menu:shop'], 'after it is done, "hi" is the greeting again, with their profile');
   list = await get('/admin/api/support'); assert.equal(list.find((x: any) => x.phone === w).status, 'closed');
 });
 

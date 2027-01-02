@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { config, missingEnv, uploadsDir } from '../config.js';
 import { MEMBER_SQL, WAITING_SQL } from '../members/support.js';
 import { getDb } from '../db/index.js';
+import { whatWeKnow } from '../conversation/brain.js';
 import { skipAndRun } from '../jobs/queue.js';
 import { CONSENT_VERSION, MATCH_RADIUS_KM, RETENTION } from '../privacy/policy.js';
 import { websiteMissing } from '../website/pages.js';
@@ -112,24 +113,27 @@ export function adminRouter(): Router {
     const db = await getDb();
     const contact = (await db.query<any>('select * from contacts where phone = $1', [req.params.phone])).rows[0];
     if (!contact) { res.status(404).json({ error: 'Not found' }); return; }
-    const [messages, state, members] = await Promise.all([
+    const [messages, state, members, known] = await Promise.all([
       db.query('select id, direction, channel, kind, body, status, error, created_at from messages where phone = $1 order by id desc limit 300', [contact.phone]),
       db.query('select flow, step, data, updated_at from conversation_state where phone = $1', [contact.phone]),
       db.query("select id, role, status from members where phone = $1 and status <> 'draft' order by id", [contact.phone]),
+      whatWeKnow(contact.phone),
     ]);
     await audit({ actor: currentAdmin(), action: 'admin.viewed_contact', subjectRef: contact.ref, reason: 'Opened in dashboard' });
-    res.json({ contact, state: state.rows[0] ?? null, members: members.rows, messages: messages.rows.reverse() });
+    res.json({ contact, state: state.rows[0] ?? null, members: members.rows, messages: messages.rows.reverse(), known });
   });
 
-  // A photo sent in a chat (not a verification photo): viewing it is logged.
-  r.get('/admin/api/messages/:id/photo', async (req, res) => {
+  // A photo or a voice note sent in a chat (not a verification photo): opening it is logged.
+  r.get('/admin/api/messages/:id/:what', async (req, res, next) => {
+    const what = req.params.what;
+    if (what !== 'photo' && what !== 'voice') return next();
     const db = await getDb();
     const m = (await db.query<any>(
-      "select m.body->>'file' as file, c.ref from messages m join contacts c on c.phone = m.phone where m.id = $1 and m.kind = 'image'",
-      [req.params.id])).rows[0];
+      "select m.body->>'file' as file, c.ref from messages m join contacts c on c.phone = m.phone where m.id = $1 and m.kind = $2",
+      [req.params.id, what === 'photo' ? 'image' : 'audio'])).rows[0];
     const full = m?.file && path.join(uploadsDir(), path.basename(m.file));
-    if (!full || !existsSync(full)) { res.status(404).send('Photo not found'); return; }
-    await audit({ actor: currentAdmin(), action: 'admin.viewed_photo', subjectRef: m.ref, data: { kind: 'chat' } });
+    if (!full || !existsSync(full)) { res.status(404).send(what === 'photo' ? 'Photo not found' : 'Voice note not found'); return; }
+    await audit({ actor: currentAdmin(), action: what === 'photo' ? 'admin.viewed_photo' : 'admin.played_voice', subjectRef: m.ref, data: { kind: 'chat' } });
     res.set('Cache-Control', 'no-store');
     res.sendFile(full);
   });

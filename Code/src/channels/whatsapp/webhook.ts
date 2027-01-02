@@ -5,6 +5,7 @@ import { background } from '../../background.js';
 import { config } from '../../config.js';
 import { handleInbound } from '../../messaging/inbox.js';
 import { normalizePhone, type Inbound } from '../../messaging/types.js';
+import { voiceOn } from '../../services/voice.js';
 import { downloadMedia, showTyping, whatsappConfigured } from './client.js';
 
 export function validSignature(rawBody: Buffer, header: string | undefined, secret: string): boolean {
@@ -54,6 +55,9 @@ export function parseWebhook(body: any, phoneNumberId: string): Array<Inbound | 
           case 'image':
             out.push({ ...common, kind: 'pending_image', mediaId: m.image?.id, mime: m.image?.mime_type, caption: m.image?.caption });
             break;
+          case 'audio': // a voice note ("audio/ogg; codecs=opus")
+            out.push(m.audio?.id ? { ...common, kind: 'pending_image', asAudio: true, mediaId: m.audio.id, mime: m.audio.mime_type } : { ...common, kind: 'unsupported', type: 'audio' });
+            break;
           case 'document': // only PDFs (company certificates); other files are not opened
             out.push(m.document?.mime_type === 'application/pdf'
               ? { ...common, kind: 'pending_image', asDocument: true, mediaId: m.document?.id, mime: 'application/pdf', filename: m.document?.filename, caption: m.document?.caption }
@@ -72,13 +76,14 @@ async function processWebhook(body: any): Promise<void> {
   for (const item of parseWebhook(body, config.meta.phoneNumberId)) {
     let inbound: Inbound;
     if (item.kind === 'pending_image') {
-      const { mediaId, mime, kind, asDocument, filename, ...rest } = item as any;
-      try {
+      const { mediaId, mime, kind, asDocument, asAudio, filename, ...rest } = item as any;
+      if (asAudio && !voiceOn()) inbound = { ...rest, kind: 'unsupported', type: 'audio' }; // nobody could listen to it: not fetched
+      else try {
         const file = await downloadMedia(mediaId, mime);
-        inbound = asDocument ? { ...rest, kind: 'document', file, mime, filename } : { ...rest, kind: 'image', file, mime };
+        inbound = asAudio ? { ...rest, kind: 'audio', file, mime } : asDocument ? { ...rest, kind: 'document', file, mime, filename } : { ...rest, kind: 'image', file, mime };
       } catch (e: any) {
-        console.error('Image download failed:', e.message);
-        inbound = { ...rest, kind: 'unsupported', type: 'image_download_failed' };
+        console.error('Download failed:', e.message);
+        inbound = { ...rest, kind: 'unsupported', type: asAudio ? 'audio_download_failed' : 'image_download_failed' };
       }
     } else {
       inbound = item as Inbound;

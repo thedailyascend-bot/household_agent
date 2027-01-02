@@ -40,6 +40,8 @@ export function toGraphPayload(to: string, m: Outbound, mediaId?: string): Recor
       return { ...base, type: 'location', location: { latitude: m.lat, longitude: m.lng, name: m.name, address: m.address } };
     case 'image':
       return { ...base, type: 'image', image: { ...(mediaId ? { id: mediaId } : { link: m.url }), caption: m.caption } };
+    case 'audio':
+      return { ...base, type: 'audio', audio: { id: mediaId, ...(m.voice ? { voice: true } : {}) } };
     case 'document':
       return { ...base, type: 'document', document: { ...(mediaId ? { id: mediaId } : { link: m.url }), filename: m.filename, caption: m.caption } };
     case 'template':
@@ -54,16 +56,16 @@ export function toGraphPayload(to: string, m: Outbound, mediaId?: string): Recor
   }
 }
 
-const MIME: Record<string, string> = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+const MIME: Record<string, string> = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.ogg': 'audio/ogg; codecs=opus', '.mp3': 'audio/mpeg' };
 
-/** Uploads a local file (property photo, PDF sheet) to Meta and returns its media id. */
-async function uploadMedia(file: string): Promise<string> {
+/** Uploads a local file (property photo, PDF sheet, spoken reply) to Meta and returns its media id. */
+async function uploadMedia(file: string, dir = filesDir()): Promise<string> {
   const name = path.basename(file);
   const type = MIME[path.extname(name).toLowerCase()] ?? 'application/octet-stream';
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
   form.append('type', type);
-  form.append('file', new Blob([readFileSync(path.join(filesDir(), name))], { type }), name);
+  form.append('file', new Blob([readFileSync(path.join(dir, name))], { type }), name);
   const res = await fetch(graph(`${config.meta.phoneNumberId}/media`), { method: 'POST', headers: auth(), body: form, signal: AbortSignal.timeout(60000) });
   const body: any = await res.json().catch(() => ({}));
   if (!res.ok || !body.id) throw new Error(`Media upload ${res.status}: ${body?.error?.message ?? 'no id returned'}`);
@@ -73,7 +75,8 @@ async function uploadMedia(file: string): Promise<string> {
 export async function sendWhatsApp(to: string, m: Outbound): Promise<string> {
   if (!whatsappConfigured()) throw new Error('WhatsApp is not configured (Meta keys not set)');
   const mediaId = (m.kind === 'image' || m.kind === 'document') && m.file ? await uploadMedia(m.file)
-    : m.kind === 'buttons' && m.headerImage ? await uploadMedia(m.headerImage) : undefined;
+    : m.kind === 'buttons' && m.headerImage ? await uploadMedia(m.headerImage)
+    : m.kind === 'audio' ? await uploadMedia(m.file, uploadsDir()) : undefined;
   const res = await fetch(graph(`${config.meta.phoneNumberId}/messages`), {
     method: 'POST',
     headers: { ...auth(), 'Content-Type': 'application/json' },
@@ -93,16 +96,17 @@ export async function showTyping(messageId: string): Promise<void> {
   });
 }
 
-const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf' };
+const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf',
+  'audio/ogg': '.ogg', 'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'audio/aac': '.aac', 'audio/amr': '.amr' };
 
-/** Downloads an incoming photo (ID, selfie, signboard) into the uploads folder. Returns the file name. */
+/** Downloads an incoming photo (ID, selfie, signboard) or voice note into the uploads folder. Returns the file name. */
 export async function downloadMedia(mediaId: string, mime?: string): Promise<string> {
   const meta = await fetch(graph(mediaId), { headers: auth(), signal: AbortSignal.timeout(15000) });
   const info: any = await meta.json().catch(() => ({}));
   if (!meta.ok || !info.url) throw new Error(`Media lookup failed: HTTP ${meta.status}`);
   const file = await fetch(info.url, { headers: auth(), signal: AbortSignal.timeout(30000) });
   if (!file.ok) throw new Error(`Media download failed: HTTP ${file.status}`);
-  const name = `wa-${randomUUID()}${EXT[mime ?? info.mime_type] ?? '.bin'}`;
+  const name = `wa-${randomUUID()}${EXT[String(mime ?? info.mime_type).split(';')[0]!.trim()] ?? '.bin'}`;
   mkdirSync(uploadsDir(), { recursive: true });
   writeFileSync(path.join(uploadsDir(), name), Buffer.from(await file.arrayBuffer()));
   return name;

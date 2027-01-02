@@ -77,6 +77,9 @@ export function validateOutbound(m: Outbound): void {
       max('caption', m.caption, LIMITS.caption);
       if (!m.url && !m.file) errors.push('url or file is required');
       break;
+    case 'audio':
+      if (!m.file) errors.push('file is required');
+      break;
     case 'template':
       if (!/^[a-z0-9_]+$/.test(m.name)) errors.push('template name must be lowercase letters, digits and _');
       max('fallback text', m.fallbackText, LIMITS.interactiveBody, true);

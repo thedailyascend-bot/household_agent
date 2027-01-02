@@ -1,7 +1,7 @@
 // Phase 12: one end-to-end journey, driven ONLY through the simulator and the admin APIs (no SQL inserts;
 // SQL is used only to read ids and check results). It runs on an ON-DISK scratch database and restarts the
 // server mid-journey with timers pending, like a power cut during the demo.
-//   worker registers in chat -> admin approves -> customer agrees to consent v5 -> asks for a plumber
+//   worker registers in chat -> admin approves -> customer agrees to consent v6 -> asks for a plumber
 //   -> RESTART -> worker "Available" -> customer picks -> 24 h follow-up -> 5 stars
 //   -> second request auto-assigned -> billing announced -> 30 days -> charging started, worker under 10x pays nothing
 import os from 'node:os';
@@ -82,18 +82,21 @@ test('1. a worker registers in the chat and an admin approves them on the dashbo
   assert.match(await lastText(worker), /ID Verified/);
 });
 
-test('2. a customer picks English, gets the short v5 notice with its buttons, agrees, and asks for a plumber', async () => {
+test('2. a customer picks English, gets the short v6 notice with its buttons, agrees, and asks for a plumber', async () => {
   anitha = await newPhone('Anitha');
   await text(anitha, 'hi');
   await tap(anitha, 'consent:lang:en');
-  const first = await outs(anitha);
+  assert.match((await outs(anitha))[1].body.text, /what do you need today\?/); // the need first
+  await text(anitha, 'pipe leak now in Ambattur OT');
+  const first = (await outs(anitha)).filter((m: any) => m.body.buttons?.some((b: any) => b.id.startsWith('consent:')));
   assert.equal(first.length, 2);
   assert.deepEqual(first[0].body.buttons.map((b: any) => b.id), ['consent:lang:en', 'consent:lang:ta']);
-  assert.match(first[1].body.text, /before we start[\s\S]*Privacy policy and terms: http:\/\/localhost:\d+\/privacy\n[\s\S]*18 or older and accept them, tap I agree\./); // no website address set: the simulator links to this computer's page
-  assert.deepEqual(first[1].body.buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en']);
+  assert.match(first[1].body.text, /^Before we start/);
+  await tap(anitha, 'consent:more:en');
+  assert.match((await outs(anitha)).at(-1).body.text, /before we start[\s\S]*Privacy policy and terms: http:\/\/localhost:\d+\/privacy\n[\s\S]*18 or older and accept them, tap I agree\./); // no website address set: the simulator links to this computer's page
+  assert.deepEqual(first[1].body.buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
   await tap(anitha, 'consent:yes:en');
-  assert.equal((await q<any>('select consent_version from contacts where phone = $1', [anitha]))[0].consent_version, '2026-12-v5');
-  await text(anitha, 'pipe leak now in Ambattur OT');
+  assert.equal((await q<any>('select consent_version from contacts where phone = $1', [anitha]))[0].consent_version, '2027-01-v6');
   const r = (await q<any>('select id, status from requests where seeker_phone = $1', [anitha]))[0];
   requestId = Number(r.id);
   assert.equal(r.status, 'searching');

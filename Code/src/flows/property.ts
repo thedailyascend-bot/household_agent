@@ -5,11 +5,10 @@
 //    -> the page shows photos and details -> Choose -> the seeker gets the lister's contact; the lister is only
 //    told that someone chose it (never the seeker's name or number). Seekers' details never go to brokers.
 //  PROPERTY <ID> (from the QR) sends that listing's private link.
-import { config } from '../config.js';
 import { chooseRole } from './register.js';
 import { norm, registerChoice, registerCommand, registerDirectText, registerFlow, registerSureText, route, setNeedStarter, skippable, type Ctx } from '../conversation/router.js';
 import { getDb } from '../db/index.js';
-import type { TextKey } from '../i18n.js';
+import type { Lang, TextKey } from '../i18n.js';
 import { send } from '../messaging/outbox.js';
 import { ownerMustPay } from '../billing/billing.js';
 import { clock } from '../clock.js';
@@ -18,13 +17,15 @@ import { LISTING_FEE } from '../billing/rules.js';
 import { BADGE } from '../privacy/policy.js';
 import {
   CITY_RADIUS_KM, buildSheet, byPropertyId, closeListing, editListing, formatPrice, listerFor, listingLimit,
-  logNoListing, parsePrice, publish, renewListing, searchListings, searchWithAlternatives, titleOf, type Diff, type ListingEdit, type PType, type Purpose, type Search,
+  logNoListing, parsePrice, publish, readAmount, readSize, renewListing, searchListings, searchWithAlternatives, titleOf, type Diff, type ListingEdit, type PType, type Purpose, type Search,
   type SearchOption,
 } from '../property/listings.js';
 import { makeLink } from '../property/links.js';
-import { askWhere, lastAreaOf } from '../conversation/askWhere.js';
+import { askOtherArea, askWhere, lastAreaOf } from '../conversation/askWhere.js';
+import { nearbyOf, nearLine } from '../services/nearby.js';
+import { LIMITS } from '../messaging/validate.js';
 import { changesSomething, readPropertyText, readSearchChange, type PropertyRead, type PropertyWant } from '../property/readText.js';
-import { PROBE, registerAction } from '../conversation/actions.js';
+import { offer, PROBE, registerAction } from '../conversation/actions.js';
 import { areaOf, findPlace } from '../services/places.js';
 import { oneLine } from '../services/understand.js';
 
@@ -37,7 +38,7 @@ const dateText = (d: Date) => new Date(d).toLocaleDateString('en-IN', { day: 'nu
 interface Draft {
   mode?: 'list' | 'search'; memberId?: number; purpose?: Purpose; ptype?: PType; bhk?: number; price?: number; size?: number;
   budget?: number; lat?: number; lng?: number; area?: string; photos?: string[]; desc?: string; typeAny?: boolean;
-  bhkAsked?: boolean; budgetAsked?: boolean; // search: answered (an answer may be "any")
+  askedType?: boolean; bhkAsked?: boolean; budgetAsked?: boolean; // search: answered (an answer may be "any")
   radiusKm?: number; // search: further than usual ("around Chennai")
   shown?: number[]; // search: listing ids already sent as links ("More options" sends the next ones)
   editPid?: string; // editing this listing ("Edit" in My listings)
@@ -59,16 +60,16 @@ async function go(ctx: Ctx, step: string, d: Draft): Promise<void> {
       ] });
     case 'l_purpose':
       return ctx.reply({ kind: 'buttons', text: t('l_ask_purpose'), buttons: [{ id: 'prop:lp:rent', title: t('btn_rent_out') }, { id: 'prop:lp:sale', title: t('btn_sell') }] });
-    case 'l_type': case 's_type':
+    case 's_type': // asked in words first; the list only when their answer did not say it
+      if (!d.askedType) { await ctx.setState('property', step, { ...d, askedType: true }); return ctx.reply(t(d.purpose === 'rent' ? 's_ask_type_rent' : 's_ask_type_buy')); }
+      // falls through
+    case 'l_type':
       return ctx.reply({ kind: 'list', text: t(step === 'l_type' ? 'l_ask_type' : 's_ask_type'), buttonLabel: t('menu_button'), sections: [{ rows: [
         ...(step === 's_type' ? [{ id: 'prop:t:any', title: t('type_any') }] : []),
         ...TYPES.map((x) => ({ id: `prop:t:${x}`, title: t(`type_${x}` as TextKey) })),
       ] }] });
     case 'l_bhk': case 's_bhk':
-      return ctx.reply({ kind: 'list', text: t('l_ask_bhk'), buttonLabel: t('menu_button'), sections: [{ rows: [
-        ...(step === 's_bhk' ? [{ id: 'prop:b:any', title: t('bhk_any') }] : []),
-        ...[1, 2, 3, 4].map((n) => ({ id: `prop:b:${n}`, title: `${n === 4 ? '4+' : n} BHK` })),
-      ] }] });
+      return ctx.reply({ kind: 'buttons', text: t(step === 's_bhk' ? 's_ask_bhk' : 'l_ask_bhk'), buttons: [1, 2, 3].map((n) => ({ id: `prop:b:${n}`, title: `${n} BHK` })) });
     case 'l_price':
       return ctx.reply(t(d.purpose === 'rent' ? 'l_ask_price_rent' : 'l_ask_price_sale'));
     case 's_budget':
@@ -106,6 +107,10 @@ registerSureText(async (ctx) => {
   return (r?.want === 'rent_out' || r?.want === 'sell') && startFromRead(ctx, r);
 }, 14);
 
+/** "rent out my 2bhk for 12000": the price they said, when it can be a rent or a sale price. Else it is asked. */
+const askedPrice = (w: 'rent_out' | 'sell', n?: number) => (n && (w === 'rent_out' ? n >= 500 && n < 1_000_000 : n >= 100_000) ? n : undefined);
+/** The price question, or the size when they already said the price (it is shown, and can be changed, before publishing). */
+const priceNext = (d: Draft) => (d.price ? 'l_size' : 'l_price');
 async function startListing(ctx: Ctx, known: Draft = {}): Promise<void> {
   const m = await listerFor(ctx.phone);
   if (!m) { await ctx.clearState(); return askLister(ctx); }
@@ -117,7 +122,7 @@ async function startListing(ctx: Ctx, known: Draft = {}): Promise<void> {
   if (!d.purpose) return go(ctx, 'l_purpose', d);
   if (!d.ptype) return go(ctx, 'l_type', d);
   if (hasRooms(d.ptype) && !d.bhk) return go(ctx, 'l_bhk', d);
-  return go(ctx, 'l_price', d);
+  return go(ctx, priceNext(d), d);
 }
 
 /**
@@ -135,7 +140,7 @@ export async function startFromText(ctx: Ctx, text: string, want?: PropertyWant)
 export async function startFromRead(ctx: Ctx, r: PropertyRead): Promise<boolean> {
   const w = r.want;
   if (w === 'rent_out' || w === 'sell') {
-    await startListing(ctx, { purpose: w === 'rent_out' ? 'rent' : 'sale', ptype: r.ptype, bhk: hasRooms(r.ptype) ? r.bhk : undefined });
+    await startListing(ctx, { purpose: w === 'rent_out' ? 'rent' : 'sale', ptype: r.ptype, bhk: hasRooms(r.ptype) ? r.bhk : undefined, price: askedPrice(w, r.budget) });
     return true;
   }
   // a detail added to the search being set up ("2 bedrooms", "under 15k"): what was said before is kept
@@ -168,9 +173,31 @@ function lookingFor(ctx: Ctx, d: Draft): string {
 
 /** Where: a pin (area = nearest locality, never the pin's label) or a typed locality. */
 function place(ctx: Ctx): { lat: number; lng: number; area: string } | undefined {
-  if (ctx.inbound.kind === 'location') return { lat: ctx.inbound.lat, lng: ctx.inbound.lng, area: areaOf(ctx.inbound.lat, ctx.inbound.lng) ?? config.launchArea };
+  if (ctx.inbound.kind === 'location') return { lat: ctx.inbound.lat, lng: ctx.inbound.lng, area: areaOf(ctx.inbound.lat, ctx.inbound.lng) ?? 'Chennai' }; // outside the areas we know: never called Ambattur
   const p = ctx.inbound.kind === 'text' ? findPlace(ctx.inbound.text) : undefined;
   return p ? { lat: p.lat, lng: p.lng, area: p.name } : undefined;
+}
+
+/** Typed answers to the short house questions: "flat", "2", "3 bedrooms", "4 or 5", "any". */
+const ANY_WORD = /^\W*(any(thing| ?one| type| size)?|either|no preference|all|edhuvaanalum|ethuvanalum|edhuvum|எதுவும்|எதுவானாலும்)\b|^(எதுவும்|எதுவானாலும்)/i;
+const readType = (s: string): string => (/\b(flat|apartment)s?\b|ஃப்ளாட்|அபார்ட்/i.test(s) ? 'flat' : /\b(plot|land|manai|ground)\b|மனை|நிலம்/i.test(s) ? 'plot'
+  : /\b(shop|office|commercial|godown)\b|கடை|அலுவலக/i.test(s) ? 'commercial' : /\b(house|home|villa|individual|independent|veedu|vidu)\b|வீடு/i.test(s) ? 'house' : '');
+const ROOM_WORDS: Record<string, string> = { one: '1', single: '1', two: '2', double: '2', three: '3', four: '4' };
+/** "under 10000", "10000 குள்ள": the amount in a short answer. */
+const payIn = (s: string): number | undefined => { const n = /\d[\d,.]*\s*(k|lakhs?|lacs?|crores?|cr|லட்சம்|கோடி)?(?![\d])/i.exec(s)?.[0]; return (n && parsePrice(n.trim())) || undefined; };
+function readRooms(s: string): string {
+  if (ANY_WORD.test(s)) return 'any';
+  if (s.length > 40 || s.includes('?')) return '';
+  const n = /(?<![\d,])([1-9])(?![\d,])/.exec(s)?.[1] ?? ROOM_WORDS[/\b(one|single|two|double|three|four)\b/i.exec(s)?.[1]?.toLowerCase() ?? ''] ?? '';
+  return n ? String(Math.min(4, Number(n))) : '';
+}
+/** What a typed answer to "what kind of place?" says: null when it names nothing we can search for. */
+function readSearch(d: Draft, text: string): PropertyRead | null {
+  const want: PropertyWant = d.purpose === 'sale' ? 'buy' : 'rent';
+  const r = readPropertyText(`${text} ${want === 'rent' ? 'for rent' : 'to buy'}`);
+  const ptype = r?.ptype ?? ((readType(text) || undefined) as PType | undefined);
+  const known = ptype || r?.bhk || r?.budget || r?.place;
+  return known ? { ...(r ?? {}), want, ptype: ptype ?? (r?.bhk ? undefined : ptype) } as PropertyRead : null;
 }
 
 async function handle(ctx: Ctx): Promise<void> {
@@ -191,23 +218,23 @@ async function handle(ctx: Ctx): Promise<void> {
       if (id !== 'prop:lp:rent' && id !== 'prop:lp:sale') return go(ctx, step, d);
       return go(ctx, 'l_type', { ...d, purpose: id.endsWith('rent') ? 'rent' : 'sale' });
     case 'l_type': {
-      const x = id.replace('prop:t:', '') as PType;
+      const x = (id ? id.replace('prop:t:', '') : readType(text)) as PType;
       if (!TYPES.includes(x)) return go(ctx, step, d);
-      return go(ctx, hasRooms(x) ? 'l_bhk' : 'l_price', { ...d, ptype: x });
+      return go(ctx, hasRooms(x) ? 'l_bhk' : priceNext(d), { ...d, ptype: x });
     }
     case 'l_bhk': {
-      const n = Number(id.replace('prop:b:', ''));
+      const n = id ? Number(id.replace('prop:b:', '')) : Number(readRooms(text));
       if (![1, 2, 3, 4].includes(n)) return go(ctx, step, d);
-      return go(ctx, 'l_price', { ...d, bhk: n });
+      return go(ctx, priceNext(d), { ...d, bhk: n });
     }
     case 'l_price': {
-      const p = parsePrice(text);
+      const p = readAmount(text, d.purpose);
       if (!p) { await ctx.reply(ctx.t('l_bad_price')); return; }
       return go(ctx, 'l_size', { ...d, price: p });
     }
     case 'l_size': {
-      const n = text === '-' ? undefined : Number(text.replace(/[,\s]|sq\.?\s*ft|sqft/gi, ''));
-      if (text !== '-' && (!Number.isInteger(n) || n! <= 0 || n! > 1e7)) return go(ctx, step, d);
+      const n = text === '-' ? undefined : readSize(text);
+      if (text !== '-' && !n) { await ctx.reply(skippable(ctx, ctx.t('l_bad_size'))); return; }
       return go(ctx, 'l_where', { ...d, size: n });
     }
     case 'l_where': {
@@ -250,7 +277,7 @@ async function handle(ctx: Ctx): Promise<void> {
 
     // ---- edit a listing (one thing at a time) ----
     case 'e_price': {
-      const p = parsePrice(text);
+      const p = readAmount(text);
       if (!p) { await ctx.reply(ctx.t('l_bad_price')); return; }
       return saveEdit(ctx, d, { price: p });
     }
@@ -261,8 +288,8 @@ async function handle(ctx: Ctx): Promise<void> {
     }
     case 'e_size': {
       if (id === 'prop:same') { await ctx.clearState(); return ctx.reply(ctx.t('ed_unchanged', { pid: d.editPid! })); }
-      const n = text === '-' ? null : Number(text.replace(/[,\s]|sq\.?\s*ft|sqft/gi, ''));
-      if (n !== null && (!Number.isInteger(n) || n <= 0 || n > 1e7)) return askEdit(ctx, d.editPid!, 'size');
+      const n = text === '-' ? null : readSize(text) ?? 0;
+      if (n === 0) return askEdit(ctx, d.editPid!, 'size');
       return saveEdit(ctx, d, { size: n });
     }
     case 'e_where': {
@@ -288,19 +315,23 @@ async function handle(ctx: Ctx): Promise<void> {
 
     // ---- search ----
     case 's_type': {
-      const x = id.replace('prop:t:', '');
+      const said = text && ANY_WORD.test(text) ? null : text ? readSearch(d, text) : null;
+      if (said) return void (await startFromRead(ctx, said)); // "2 bhk flat in Padi under 15000": everything at once
+      const x = text ? (ANY_WORD.test(text) ? 'any' : '') : id.replace('prop:t:', '');
       if (x !== 'any' && !TYPES.includes(x as PType)) return go(ctx, step, d);
       const ptype = x === 'any' ? undefined : (x as PType);
       return nextSearchStep(ctx, { ...d, ptype, typeAny: !ptype, ...(hasRooms(ptype) ? {} : { bhk: undefined }) });
     }
     case 's_bhk': {
-      const x = id.replace('prop:b:', '');
+      const x = id ? id.replace('prop:b:', '') : readRooms(text);
+      const pay = !x && text ? payIn(text) : undefined; // "under 10000" here is the rent: kept, and the bedrooms asked again
+      if (pay && pay >= 1000) { await ctx.setState('property', step, { ...d, budget: pay, budgetAsked: true }); return go(ctx, step, { ...d, budget: pay, budgetAsked: true }); }
       if (x !== 'any' && ![1, 2, 3, 4].includes(Number(x))) return go(ctx, step, d);
       return nextSearchStep(ctx, { ...d, bhk: x === 'any' ? undefined : Number(x), bhkAsked: true });
     }
     case 's_budget': {
-      const any = text === '-' || /^(any|anything|no budget|no limit|not sure|don'?t know|skip|edhuvaanalum|ethuvanalum|எதுவானாலும்)\b/i.test(text);
-      const b = any ? undefined : parsePrice(text);
+      const any = text === '-' || ANY_WORD.test(text) || /^(any|anything|no budget|no limit|not sure|(?:i )?(?:don'?t|do not) know|skip|edhuvaanalum|ethuvanalum|எதுவானாலும்)\b/i.test(text);
+      const b = any ? undefined : readAmount(text, d.purpose);
       if (!any && !b) {
         // an area instead of a budget ("Korattur"): no budget, and that area
         const p = place(ctx);
@@ -310,6 +341,7 @@ async function handle(ctx: Ctx): Promise<void> {
       return nextSearchStep(ctx, { ...d, budget: b, budgetAsked: true });
     }
     case 's_where': {
+      if (id === 'prop:where:other') return askOtherArea(ctx);
       const p = id === 'prop:where:last' ? await lastAreaOf(ctx.phone) : place(ctx);
       if (!p) return go(ctx, step, d);
       return showResults(ctx, { ...d, ...p });
@@ -317,10 +349,18 @@ async function handle(ctx: Ctx): Promise<void> {
     case 'results':
       // Looking at results and typing a new request ("2bhk for rent in Padi"): start that search at once.
       if (text && (await startFromText(ctx, text))) return;
+      if (text && findPlace(text) && text.split(/\s+/).length <= 4 && (await offer(ctx, 'change_search', text))) return; // "padi"
+      if (text && STILL_THERE.test(text) && d.shown?.length) {
+        const live = Number((await (await getDb()).query<{ n: number }>("select count(*)::int as n from listings where id = any($1::bigint[]) and status = 'active'", [d.shown])).rows[0]!.n);
+        if (live < d.shown.length) return showResults(ctx, { ...d, shown: undefined }); // one is gone: what there is now
+        return ctx.reply(ctx.t('s_still', { n: live }));
+      }
   }
   return go(ctx, 'menu', {});
 }
 
+/** "is the first one still available?" */
+const STILL_THERE = /\b(available|vacant|still there|still free|not taken|irukk?(a|aa|u)?)\b|இருக்கா|காலியா/i;
 const OPTIONS = 3; // houses per message; "More options" sends the next ones
 
 /** A search's draft with its area, as a Search. */
@@ -344,6 +384,16 @@ async function showResults(ctx: Ctx, d: Draft): Promise<void> {
   return sendOptions(ctx, { ...d, shown: [] }, found);
 }
 
+/** "Korattur railway station about 1 km, SKS Hospital about 2 km": one line for a house, '' if nothing is near. */
+async function nearListing(id: number, lang: Lang): Promise<string> {
+  const at = (await (await getDb()).query<{ lat: number; lng: number }>('select st_y(location::geometry) as lat, st_x(location::geometry) as lng from listings where id = $1', [id])).rows[0];
+  return at ? nearLine(nearbyOf(Number(at.lat), Number(at.lng), 3), lang) : '';
+}
+/** The houses in the last message, in order, so "how far is the 2nd one?" is answered (conversation/howFar.ts). */
+async function rememberLinks(phone: string, links: number[]): Promise<void> {
+  await (await getDb()).query("update contacts set last_property_search = coalesce(last_property_search, '{}'::jsonb) || $2::jsonb where phone = $1", [phone, JSON.stringify({ links, at: clock.now() })]);
+}
+
 /** The next 3 not yet shown, nearest first (priority listings first), each as one line and a private link. */
 async function sendOptions(ctx: Ctx, d: Draft, found: SearchOption[]): Promise<void> {
   const shown = new Set(d.shown ?? []);
@@ -352,17 +402,22 @@ async function sendOptions(ctx: Ctx, d: Draft, found: SearchOption[]): Promise<v
     return ctx.reply({ kind: 'buttons', text: ctx.t('s_no_more', { area: d.area! }), buttons: [
       { id: 'prop:area', title: ctx.t('btn_change_area') }, { id: 'nav:menu', title: ctx.t('btn_menu') }] });
   }
-  const lines: string[] = [];
+  const lines: string[] = [], around: string[] = [];
   for (const [i, l] of next.entries()) {
     const url = await makeLink(Number(l.id), ctx.phone, l.distance_m);
     const why = l.diff.length ? `\n(${l.diff.map((x) => diffText(ctx, d, l, x)).join('; ')})` : '';
     lines.push(`${i + 1}. ${titleOf(l, ctx.lang)} · ${formatPrice(l.price, l.purpose, ctx.lang)} · ${dist(l.distance_m)}${why}\n${url}`);
+    around.push(await nearListing(Number(l.id), ctx.lang));
   }
+  await rememberLinks(ctx.phone, next.map((l) => Number(l.id)));
   const nowShown = [...shown, ...next.map((l) => Number(l.id))];
   await ctx.setState('property', 'results', { ...d, shown: nowShown });
   const left = found.filter((l) => !nowShown.includes(Number(l.id))).length;
   const head = ctx.t(shown.size ? 's_links_more' : found[0]!.diff.length ? 's_close' : 's_links', { n: next.length, area: d.area! });
-  await ctx.reply({ kind: 'buttons', text: `${head}\n\n${lines.join('\n\n')}\n\n${ctx.t('s_links_foot')}`, buttons: [
+  // what is near each house goes with it, when it all fits one message; they can always ask
+  const say = (l: string[]) => `${head}\n\n${l.join('\n\n')}\n\n${ctx.t('s_links_foot')}`;
+  const full = say(lines.map((x, i) => (around[i] ? x.replace(/\n(?=[^\n]*$)/, `\n${ctx.t('near_line', { list: around[i]! })}\n`) : x)));
+  await ctx.reply({ kind: 'buttons', text: [...full].length <= LIMITS.interactiveBody ? full : say(lines), buttons: [
     ...(left ? [{ id: 'prop:more', title: ctx.t('btn_more_options') }] : []),
     { id: 'prop:area', title: ctx.t('btn_change_area') },
     // only close options so far: they can be told when an exact match is listed
@@ -400,8 +455,10 @@ async function sendLink(ctx: Ctx, pid: string): Promise<void> {
 // shop item leaves property for that flow.
 // ---- "same house option around Chennai", "2bhk instead", "cheaper ones", "show in Padi": the last search, changed,
 // with results at once (no questions). Plain words first; the guide's one capped call may also pick it.
-const FOLLOW_UP = /\b(same|similar|like (this|that|these|those)|instead|also|too|other|another|more|around|any ?where|any area|chennai|cheaper|cheap|bigger|larger|smaller|under|below|within|less than|upto|up to|budget|show|change|try|in)\b|சென்னை/i;
+const FOLLOW_UP = /\b((what|how) about|same|similar|like (this|that|these|those)|instead|also|too|other|another|more|around|any ?where|any area|chennai|cheaper|cheap|bigger|larger|smaller|under|below|within|less than|upto|up to|budget|show|change|try|in)\b|சென்னை/i;
 const ABOUT_PLACES = /\b(house|houses|home|flat|flats|apartment|place|places|property|properties|plot|bhk|option|options|listing|listings|one|ones|veedu|rent|buy)\b|வீடு/i;
+/** "3 bhk" alone, after a search: the same search with 3 bedrooms. */
+const JUST_ROOMS = /^\W*(?:ok |or |any )?[1-9] ?(?:bhk|bed ?rooms?)(?: (?:please|pls|house|flat|sir|madam))*\W*$/i;
 const SEARCH_KEPT_MS = 14 * 86400_000;
 const JOBS = /\b(plumber|electrician|carpenter|painter|mechanic|technician|leak\w*|repair\w*|tap|pipe|fan|ac|switch|wiring|paint\w*|clean\w*|medicine|tablet|shop|hardware)\b/i;
 async function lastSearchOf(phone: string): Promise<(Draft & { at: string }) | undefined> {
@@ -413,7 +470,7 @@ registerAction({
   name: 'change_search',
   needs: 'text',
   about: 'Change their last house search and show results at once, e.g. "same house around Chennai", "2bhk instead", "cheaper ones", "show in Padi", "under 15k". Value: the change in a few words.',
-  rule: (t) => FOLLOW_UP.test(` ${t} `) && changesSomething(readSearchChange(t)),
+  rule: (t) => (FOLLOW_UP.test(` ${t} `) || JUST_ROOMS.test(t)) && changesSomething(readSearchChange(t)),
   order: 22,
   plan: async (ctx, value) => {
     const last = await lastSearchOf(ctx.phone);
@@ -424,7 +481,7 @@ registerAction({
     if (!ABOUT_PLACES.test(words) && ctx.state.flow !== 'property') return null;
     if (JOBS.test(words)) return null;
     // a whole new request ("2bhk flat for rent in Padi") is started as new, not as a change
-    if (readPropertyText(words) && !/\b(same|similar|instead|also|too|other|another|more|around|cheaper|bigger|smaller)\b/i.test(words)) return null;
+    if (readPropertyText(words) && !JUST_ROOMS.test(words) && !/\b(same|similar|instead|also|too|other|another|more|around|cheaper|bigger|smaller)\b/i.test(words)) return null;
     return { arg: 'last' };
   },
   run: async (ctx, _arg, value) => {
@@ -453,7 +510,11 @@ registerFlow('property', { start: (ctx) => go(ctx, 'menu', {}), handle, aiOnRetr
     // listing or editing a place is data entry (null); searching is a conversation
     plain: (ctx) => {
       const step = ctx.state.step ?? '';
-      if (step === 's_budget') return ctx.text === '-' || !!parsePrice(ctx.text);
+      if (step === 's_type') return !/[?？]/.test(ctx.text) && ctx.text.length < 90 && (ANY_WORD.test(ctx.text) || !!readSearch(D(ctx), ctx.text));
+      if (step === 's_bhk') return !!readRooms(ctx.text) || (ctx.text.length < 40 && !/[?？]/.test(ctx.text) && (payIn(ctx.text) ?? 0) >= 1000);
+      if (step === 'l_type') return readType(ctx.text) && ctx.text.split(/\s+/).length <= 3 ? true : null;
+      if (step === 'l_bhk') return readRooms(ctx.text) ? true : null;
+      if (step === 's_budget') return ctx.text === '-' || ANY_WORD.test(ctx.text) || !!readAmount(ctx.text, D(ctx).purpose);
       if (step === 's_where') return ctx.text.split(/\s+/).length <= 4 && !!findPlace(ctx.text);
       return null;
     },
@@ -523,7 +584,10 @@ async function lastPlace(phone: string): Promise<{ name: string; lat: number; ln
 registerChoice('prop:area', async (ctx) => {
   const d = openSearch(ctx);
   if (!d) { await ctx.reply(ctx.t('s_ended')); return go(ctx, 'menu', {}); }
-  return go(ctx, 's_where', { ...d, lat: undefined, lng: undefined, area: undefined, shown: undefined });
+  // they want another area: never "is it the same one again?"
+  const next = { ...d, lat: undefined, lng: undefined, area: undefined, shown: undefined };
+  await ctx.setState('property', 's_where', next);
+  return ctx.reply({ kind: 'location_request', text: ctx.t('ask_where_for', { what: lookingFor(ctx, next) }) });
 });
 
 // Buttons from older messages (before house links): they now send the private link; nothing is shared.

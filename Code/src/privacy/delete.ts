@@ -30,7 +30,7 @@ export async function deleteContactData(phone: string, opts: { actor: string; re
   const files = (await db.query<{ file: string }>(
     'select f.file from member_files f join members m on m.id = f.member_id where m.phone = $1', [phone])).rows.map((r) => r.file);
   const chatImages = (await db.query<{ file: string }>(
-    "select body->>'file' as file from messages where phone = $1 and kind in ('image', 'document')", [phone])).rows.map((r) => r.file);
+    "select body->>'file' as file from messages where phone = $1 and kind in ('image', 'document', 'audio')", [phone])).rows.map((r) => r.file);
   const person: DeletedPerson = { phone, contactRef: contact.ref, memberRefs: members.map((m) => m.ref), memberIds: members.map((m) => Number(m.id)) };
 
   for (const h of hooks) await h(person);

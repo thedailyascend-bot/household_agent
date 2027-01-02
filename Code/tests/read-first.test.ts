@@ -64,7 +64,7 @@ test('a tapped button is read too: better words go out, the buttons stay', async
   await tap(p, `svc:cat:${await plumber()}`, 'Plumber');
   assert.equal(read.length, 1);
   assert.match(read[0], /They now said or tapped: """Plumber"""/);
-  assert.match(read[0], /Prepared answer: """Plumber, okay\. What is the problem\?/);
+  assert.match(read[0], /Prepared answer: """Plumber, sure\. What is the problem\?/);
   const m = await last(p);
   assert.equal(m.text, SAME);
   assert.deepEqual(m.buttons, [{ id: 'skip:', title: 'Skip' }]);
@@ -79,7 +79,7 @@ test('a tapped button is read too: better words go out, the buttons stay', async
 });
 
 test('nothing goes out changed when the AI is off, says "same", or changes the meaning', async () => {
-  const ours = 'Plumber, okay. What is the problem? One line is enough, for example: tap leaking, sink blocked, motor not working.';
+  const ours = 'Plumber, sure. What is the problem? Tell us in your own words, for example: tap leaking, sink blocked, motor not working.';
   for (const [i, a] of [null, { send: 'same' }, { send: 'new', text: 'Plumber will come in 10 minutes. What is the problem?' }, { send: 'new', text: 'We have booked it for ₹200. What is the problem?' }].entries()) {
     answer = null;
     const p = await person(`Same ${i}`);
@@ -105,7 +105,7 @@ test('another worker tapped on the older list: the request changes to that one',
   const el = (await q<any>("select id from categories where slug = 'electrician'"))[0].id;
   await tap(p, `svc:cat:${await plumber()}`, 'Plumber');
   await tap(p, `svc:cat:${el}`, 'Electrician');
-  assert.match((await last(p)).text, /^Electrician, okay\. What is the problem\?/);
+  assert.match((await last(p)).text, /^Electrician, sure\. What is the problem\?/);
   await inbound(p, { kind: 'text', text: '-' });
   await tap(p, 'svc:when:now', 'Right now');
   assert.match((await last(p)).text, /Electrician/);

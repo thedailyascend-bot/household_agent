@@ -1,10 +1,12 @@
 // Conversation router. Order: global commands -> menu choices -> active flow -> free text -> menu.
 // Later phases plug in with registerCommand / registerFlow / setFreeTextHandler.
-import { inTurn, keepPrivate } from './turn.js';
+import { inTurn, keepPrivate, seenUpTo } from './turn.js';
 import { clock } from '../clock.js';
 import { aiDecide, aiGuide, aiOn, looksLikeQuestion } from '../services/ai.js';
 import { memoryOf } from '../memory.js';
+import { greeting, whatWeKnow } from './brain.js';
 import { findPlace } from '../services/places.js';
+import { fromBefore } from './askWhere.js';
 import { chatHistory, hideChatSoFar, PRIVATE_FLOWS, redactor } from './history.js';
 import type { Understanding } from '../services/understand.js';
 import type { PropertyRead } from '../property/readText.js';
@@ -114,6 +116,9 @@ export const startTyped = (ctx: Ctx, text: string, only: 'service' | 'shop') => 
 /** A photo sent outside any flow (e.g. of the problem, after the request started). True if handled. */
 let imageHandler: ((ctx: Ctx) => Promise<boolean>) | undefined;
 export function setImageHandler(h: typeof imageHandler): void { imageHandler = h; }
+/** A voice note (conversation/voiceNotes.ts). */
+let voiceHandler: ((ctx: Ctx) => Promise<void>) | undefined;
+export function setVoiceHandler(h: typeof voiceHandler): void { voiceHandler = h; }
 let actionHub: ActionHub | undefined;
 export function setActionHub(h: ActionHub): void { actionHub = h; }
 /** Runs a typed command as if the person had sent its word ("plan", "my listings"). False if none matches. */
@@ -168,14 +173,25 @@ export const MENU = ['service', 'shop', 'property', 'jobs', 'register'] as const
 
 /** body: replaces the welcome line (an AI answer comes with the menu in one message, no repeated greeting). */
 /** A worker, shop or broker: their menu also has "My profile". */
-async function hasProfile(phone: string): Promise<boolean> {
-  return (await (await getDb()).query("select 1 from members where phone = $1 and role in ('worker', 'shop', 'broker') and status in ('verified', 'suspended') limit 1", [phone])).rows.length > 0;
+async function profileRole(phone: string): Promise<string | undefined> {
+  return (await (await getDb()).query<{ role: string }>("select role from members where phone = $1 and role in ('worker', 'shop', 'broker') and status in ('verified', 'suspended') limit 1", [phone])).rows[0]?.role;
+}
+const HELLO = ['hi', 'hii', 'hiii', 'hai', 'hello', 'helo', 'hey', 'start', 'vanakkam', 'vanakam', 'வணக்கம்', 'good morning', 'good afternoon', 'good evening', 'காலை வணக்கம்', 'மாலை வணக்கம்'];
+const isHello = (text: string) => HELLO.includes(norm(text));
+/** We wrote to them in the last 3 hours: no second "good morning". */
+const talkedLately = async (phone: string) => (await (await getDb()).query("select 1 from messages where phone = $1 and direction = 'out' and created_at > $2 limit 1",
+  [phone, new Date(clock.now().getTime() - 3 * 3600_000)])).rows.length > 0;
+/** The open question of the chat with three quick buttons; the rest (jobs, joining, our team) is typed, or in the Menu. */
+function quickMenu(lang: Lang, text: string, role?: string): Outbound {
+  const b = (id: string, title: TextKey) => ({ id, title: t(lang, title) });
+  const worker = b('menu:service', 'menu_service'), item = b('menu:shop', 'menu_shop'), house = b('menu:property', 'menu_property'), mine = b('menu:profile', 'menu_profile');
+  return { kind: 'buttons', text, buttons: !role ? [worker, item, house] : role === 'broker' ? [house, mine, worker] : [mine, worker, item] };
 }
 function menuMessage(lang: Lang, prefix?: string, body?: string, member = false): Outbound {
   const row = (id: string, title: TextKey, desc: TextKey) => ({ id, title: t(lang, title), description: t(lang, desc) });
   return {
     kind: 'list',
-    text: body ?? (prefix ? `${prefix}\n\n${t(lang, 'welcome')}` : t(lang, 'welcome')),
+    text: body ?? (prefix ? `${prefix}\n\n${t(lang, 'menu_all')}` : t(lang, 'menu_all')),
     buttonLabel: t(lang, 'menu_button'),
     sections: [{
       rows: [
@@ -231,7 +247,15 @@ function buildCtx(contact: Contact, inbound: Inbound, state: ConvState): Ctx {
       await saveState(contact.phone, ctx.state);
       await flow.start(ctx);
     },
-    showMenu: async (prefix) => { await ctx.clearState(); await ctx.reply(menuMessage(ctx.lang, prefix, undefined, await hasProfile(ctx.phone))); },
+    showMenu: async (prefix) => {
+      await ctx.clearState();
+      const role = await profileRole(ctx.phone);
+      // "Menu" asked for: everything, as a list. Anything else is a chat: a greeting and an open question, with three quick buttons
+      const asked = inbound.kind === 'choice' ? inbound.id === 'nav:menu' : inbound.kind === 'text' && ['menu', 'மெனு'].includes(norm(ctx.text));
+      if (asked) return ctx.reply(menuMessage(ctx.lang, prefix, undefined, !!role));
+      const text = isHello(ctx.text) || !(await talkedLately(ctx.phone)) ? await greeting(ctx.phone, ctx.lang) : ctx.t(ctx.contact.consent_version ? 'menu_more' : 'menu_first');
+      await ctx.reply(quickMenu(ctx.lang, prefix ? `${prefix}\n\n${text}` : text, role));
+    },
   };
   return ctx;
 }
@@ -244,7 +268,7 @@ export async function withCtx(phone: string, run: (ctx: Ctx) => Promise<void>): 
 
 // Phase 1 global commands
 const words = (...w: string[]) => (text: string) => w.includes(norm(text));
-registerCommand(words('hi', 'hello', 'hey', 'menu', 'start', 'vanakkam', 'வணக்கம்', 'மெனு'), (ctx) => ctx.showMenu());
+registerCommand(words('menu', 'மெனு', ...HELLO), (ctx) => ctx.showMenu());
 registerCommand(words('help', 'உதவி'), (ctx) => ctx.reply(ctx.t('help')));
 registerCommand(words('tamil', 'தமிழ்'), async (ctx) => { await setLang(ctx.phone, 'ta'); ctx.lang = 'ta'; await ctx.showMenu(); });
 registerCommand(words('english', 'ஆங்கிலம்'), async (ctx) => { await setLang(ctx.phone, 'en'); ctx.lang = 'en'; await ctx.showMenu(); });
@@ -252,7 +276,7 @@ registerCommand(words('english', 'ஆங்கிலம்'), async (ctx) => { a
 /** What the bot last said to this person (text and option titles), so the guide can lead them back to it. */
 async function lastBotText(phone: string): Promise<string> {
   const db = await getDb();
-  const raw = (await db.query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [phone])).rows[0]?.body;
+  const raw = (await db.query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' and kind <> 'audio' and id < $2 order by id desc limit 1", [phone, seenUpTo(phone)])).rows[0]?.body;
   if (!raw) return '';
   const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
   const opts = [...(o.buttons ?? []), ...(o.sections ?? []).flatMap((x: any) => x.rows ?? [])].map((x: any) => x.title).filter(Boolean);
@@ -302,6 +326,16 @@ async function stateOf(phone: string): Promise<string> {
   return lines.join('\n');
 }
 
+/** What is on their screen, in distances (conversation/howFar.ts). */
+let placeFacts: (phone: string) => Promise<string> = async () => '';
+export function setPlaceFacts(f: typeof placeFacts): void { placeFacts = f; }
+/** Where they stand, what we know about them, and what is on their screen: the AI's memory for this message. Kept
+ *  short, as every letter costs room for the reply. */
+async function knownOf(phone: string): Promise<string> {
+  const [state, know, places] = await Promise.all([stateOf(phone), whatWeKnow(phone), placeFacts(phone)]);
+  return [state, know.length ? `What we remember: ${know.join('. ')}`.slice(0, 420) : '', places.slice(0, 420)].filter(Boolean).join('\n');
+}
+
 const RENT_OR_BUY = /\b(rent\w*|lease|tenant|to ?let|buy\w*|purchas\w*|sell\w*|sale|va+dag\w*|vaang\w*|vikk?a\w*|virk\w*)\b|வாடகை|லீஸ்|வாங்க|விற்/i;
 /** The AI reads the message with the chat so far, and answers or gets it done. False: AI off, over a limit or
  *  failed, and the plain rules take over.
@@ -319,7 +353,7 @@ async function decideFree(ctx: Ctx, held?: Outbound): Promise<boolean> {
   const d = await aiDecide({ text: ctx.text, lang: ctx.lang, who: ctx.contact.ref, flow: confirming ? null : ctx.state.flow,
     step: confirming ? null : ctx.state.step, pending: confirming || asked?.yes ? last : undefined,
     soFar: at.text, category: at.category, waiting: held ? `an answer to "${(held as any).text ?? ''}" (their words did not fit it)` : at.waiting,
-    situation: await stateOf(ctx.phone), history, lastBot: last,
+    situation: await knownOf(ctx.phone), history, lastBot: last,
     // the forms are not offered here: the AI starts a need itself, with what was said
     actions: ((await actionHub?.menu(ctx)) ?? []).filter((a) => !['find_worker', 'find_item', 'property'].includes(a.name)).map((a) => ({ name: a.name, about: redact(a.about) })) });
   if (!d) return false;
@@ -333,6 +367,8 @@ async function decideFree(ctx: Ctx, held?: Outbound): Promise<boolean> {
     // an area they never said is dropped: it is asked, not guessed
     const place = d.need === 'property' ? d.place : d.u.place;
     if (place && !theirs.split('\n').some((l) => findPlace(l))) { if (d.need === 'property') d.place = undefined; else d.u.place = undefined; }
+    const at = d.need === 'property' ? d.place : d.u.place; // one from an earlier request: "Is it Padi again?" first
+    if (at && (await fromBefore(ctx, at.name))) { if (d.need === 'property') d.place = undefined; else d.u.place = undefined; }
     // its own line goes in front of whatever our code asks next, as one message
     const reply = ctx.reply;
     let say = d.say;
@@ -365,12 +401,6 @@ async function decideFree(ctx: Ctx, held?: Outbound): Promise<boolean> {
   const under = held && (held.kind === 'buttons' || held.kind === 'list' || held.kind === 'location_request') ? held : flow?.chat?.under?.(ctx);
   await ctx.reply(under ? ({ ...under, text: d.reply } as Outbound) : d.reply);
   return true;
-}
-
-/** The menu comes with an answer only when nothing is going on: not under a question, a request or a booking. */
-async function underAnswer(ctx: Ctx, reply: string): Promise<Outbound> {
-  const busy = /[?？]\s*$/.test(reply) || (await (await getDb()).query("select 1 from requests where seeker_phone = $1 and (status in ('searching', 'offered') or (status = 'assigned' and outcome is null and assigned_at > $2)) limit 1", [ctx.phone, new Date(clock.now().getTime() - 86400_000)])).rows.length > 0;
-  return busy ? { kind: 'text', text: reply } : menuMessage(ctx.lang, undefined, reply);
 }
 
 /** Runs a button as if it was tapped. */
@@ -424,6 +454,7 @@ async function handleTurn(inbound: Inbound): Promise<void> {
     if (cmd?.beforeConsent) return await cmd.run(ctx);
     if (choice?.beforeConsent) return await choice.run(ctx, (inbound as { id: string }).id);
     if (consentGate && (await consentGate(ctx))) return;
+    if (inbound.kind === 'audio' && voiceHandler) return await voiceHandler(ctx); // the step stays as it was
     if (cmd) return await cmd.run(ctx);
     // "yes", "no", the words on a button, "the second one": the same as tapping it
     const raw = inbound.kind === 'text' ? flows.get(ctx.state.flow ?? '') : undefined;
@@ -476,11 +507,11 @@ async function handleTurn(inbound: Inbound): Promise<void> {
       if (out && 'action' in out && actionHub && (await actionHub.offer(ctx, out.action, out.value))) return;
       if (out && 'reply' in out) {
         if (ctx.state.flow) await ctx.reply(out.reply);
-        else { await ctx.clearState(); await ctx.reply(await underAnswer(ctx, out.reply)); }
+        else { await ctx.clearState(); await ctx.reply(out.reply); }
         return;
       }
     }
-    // A voice note: not understood yet (no speech-to-text, no AI cost). The step stays as it was.
+    // A voice note nobody can listen to (no speech key, or it could not be fetched). The step stays as it was.
     if (inbound.kind === 'unsupported' && /^(audio|voice)/.test(inbound.type)) return await ctx.reply(ctx.t('voice_please_type'));
     const active = ctx.state.flow ? flows.get(ctx.state.flow) : undefined;
     if (active) {
@@ -498,7 +529,7 @@ async function handleTurn(inbound: Inbound): Promise<void> {
       const out = await aiGuide({ text: ctx.text, lang: ctx.lang, who: contact.ref, flow: null, step: null, purpose: 'answer',
         lastBot: await lastBotText(ctx.phone), actions: await actionHub?.menu(ctx), anyText: true, situation: await situationOf(ctx.phone) });
       if (out && 'action' in out && actionHub && (await actionHub.offer(ctx, out.action, out.value))) return;
-      if (out && 'reply' in out) { await ctx.clearState(); return await ctx.reply(await underAnswer(ctx, out.reply)); }
+      if (out && 'reply' in out) { await ctx.clearState(); return await ctx.reply(out.reply); }
     }
     if (seen.rows.length && inbound.kind === 'text' && clarifier) return await clarifier(ctx);
     await ctx.showMenu();

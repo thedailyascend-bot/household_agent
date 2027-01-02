@@ -1741,3 +1741,59 @@ button.try-again { margin-top: 14px; }
 .auto-approve summary { cursor: pointer; font-weight: 600; }
 .aa-part h3 { margin: 0 0 4px; font-size: 13px; }
 .aa-part ul { margin: 0; padding-left: 18px; }
+
+/* Ask AI: a button in the corner of every page, and a small pop-up for quick questions */
+.page-wrap { padding-bottom: 92px; } /* the last row can always be scrolled clear of the button */
+.askw-btn[hidden], .askw[hidden], .askw-back[hidden] { display: none !important; }
+button.askw-btn { position: fixed; right: 28px; bottom: 24px; z-index: 12; height: 46px; padding: 0 20px 0 16px; border-radius: var(--pill); display: inline-flex; align-items: center; gap: 9px; background: var(--grad-cta); color: #fff; font: 600 14px/20px var(--font); box-shadow: 0 10px 26px -8px rgba(155, 40, 170, .55), 0 2px 6px rgba(0, 0, 0, .12); transition: transform var(--t2) var(--ease), box-shadow var(--t2); }
+button.askw-btn:hover { background: var(--grad-cta); color: #fff; transform: translateY(-2px); }
+.askw-btn .i { width: 20px; height: 20px; }
+.askw { position: fixed; right: 24px; bottom: 20px; z-index: 12; width: min(372px, calc(100vw - 24px)); max-height: min(520px, calc(100vh - 96px)); display: flex; flex-direction: column; background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .06), 0 24px 60px -12px rgba(0, 0, 0, .28); overflow: hidden; transform-origin: 100% 100%; animation: askw-in var(--t2) var(--ease); }
+@keyframes askw-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+.askw header { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px; font-size: 14px; color: var(--ink); }
+.askw header > .i { color: var(--accent); width: 18px; height: 18px; }
+.askw header b { flex: 1; font-weight: 600; }
+.askw button.askw-back { background: none; box-shadow: none; color: var(--muted); font-size: 12.5px; padding: 4px 8px; min-height: 0; height: 28px; }
+.askw button.askw-x { background: none; box-shadow: none; width: 32px; height: 32px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--muted); }
+.askw button.askw-back:hover, .askw button.askw-x:hover { background: var(--hover); color: var(--ink); }
+.askw-view { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 14px; }
+.askw h3 { margin: 0 0 10px; font: 600 17px/23px var(--font-display); letter-spacing: -.015em; color: var(--ink); overflow-wrap: anywhere; }
+.askw-todo { margin: 0 -8px 12px; }
+.askw-todo a { display: flex; align-items: center; gap: 11px; padding: 9px 8px; border-radius: 10px; color: var(--ink-2); text-decoration: none; font-size: 13px; line-height: 18px; }
+.askw-todo a:hover { background: var(--hover); color: var(--ink); }
+.askw-todo a span { flex: 1; min-width: 0; }
+.askw-todo a > .i:first-child { flex: none; color: var(--accent); }
+.askw-chev { flex: none; color: var(--faint); }
+.askw-ideas { display: flex; flex-wrap: wrap; gap: 6px; }
+.askw-ideas button { height: auto; min-height: 32px; padding: 6px 12px; border-radius: var(--pill); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-3); color: var(--ink-2); font: 500 12.5px/18px var(--font); white-space: normal; text-align: left; }
+.askw-ideas button:hover { background: var(--brand-soft); box-shadow: inset 0 0 0 1px #eeb4d8; color: var(--brand-ink); }
+.askw-answer { font-size: 14px; line-height: 21px; color: var(--ink-2); overflow-wrap: anywhere; }
+.askw-answer b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.askw-part + .askw-part { margin-top: 10px; }
+.askw-answer h4 { margin: 0 0 2px; font: 600 13px/20px var(--font); color: var(--muted); }
+.askw-answer p { margin: 0 0 4px; }
+.askw-answer ul { margin: 4px 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.askw-answer li { position: relative; padding-left: 16px; }
+.askw-answer li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+.askw-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 14px; }
+.askw-links a { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 24px; font-weight: 600; }
+.askw-note { margin: 12px 0 0; font-size: 12px; line-height: 17px; color: var(--muted); }
+.askw-wait { display: grid; gap: 9px; padding: 4px 0 10px; }
+.askw-wait i { height: 11px; border-radius: 6px; width: 92%; background: linear-gradient(90deg, var(--surface-3) 25%, #fbe8f4 50%, var(--surface-3) 75%); background-size: 300% 100%; animation: askw-shine 1.4s linear infinite; }
+.askw-wait i:nth-of-type(2) { width: 76%; } .askw-wait i:nth-of-type(3) { width: 52%; }
+@keyframes askw-shine { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.askw-bar { display: flex; align-items: flex-end; gap: 6px; margin: 0 12px 12px; padding: 5px 5px 5px 14px; border-radius: 22px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.askw-bar:focus-within { background: var(--surface); box-shadow: inset 0 0 0 1px #e08cc4, 0 0 0 3px rgba(214, 36, 143, .10); }
+.askw-bar textarea, .askw-bar textarea:hover, .askw-bar textarea:focus { flex: 1; min-width: 0; min-height: 32px; padding: 6px 0; border-radius: 0; background: none; box-shadow: none !important; resize: none; font-size: 14px; line-height: 20px; }
+.askw-bar button.askw-go { flex: none; width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--grad-cta); color: #fff; box-shadow: none; }
+.askw-bar button.askw-go:disabled { background: var(--surface-3); color: var(--faint); opacity: 1; }
+@media (max-width: 640px) {
+  button.askw-btn { right: 14px; bottom: 16px; width: 52px; height: 52px; padding: 0; justify-content: center; } .askw-btn span { display: none; }
+  .askw { right: 12px; bottom: 12px; max-height: min(520px, calc(100dvh - 84px)); }
+  .askw-bar textarea, .askw-bar textarea:hover, .askw-bar textarea:focus { font-size: 16px; } /* no zoom on iPhone */
+}
+@media (prefers-reduced-motion: reduce) { .askw, .askw-wait i { animation: none; } }
+@media print { .askw-btn, .askw { display: none; } }
+/* What we know about a person, on the Chats page */
+.known { margin: 10px 0; font-size: 13px; }
+.known ul { margin: 4px 0 0; padding-left: 18px; }

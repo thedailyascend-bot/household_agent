@@ -12,9 +12,13 @@ const HIRE = /\b(hire|hiring|recruit\w*)\b|\b(need|want|require|looking for|venu
 const JOB = /\b(need|want|looking for|look for|searching( for)?|search|find|get|give|any|is there|enaku|enakku|venum|vendum|available|vacancy|apply)\b.{0,40}\b(jobs?|vacancy|vacancies|employment)\b|\b(jobs?|vacancy) (venum|vendum|irukk?a|available|needed|wanted|kidaikkuma)\b|\b(enaku|enakku)\b.{0,20}\bvelai\b|\bvelai (thedu\w*|kidaikk?um\w*|irukk?a)\b|\blooking for (some |any )?work\b|வேலை (தேடு|வேண்டும்|வேணும்|கிடைக்கு)|வேலைக்கு\s*(சேர|வர)/i;
 /** The job is work at their home, or a job already going on. */
 const HOME_JOB = /\b(done|finish\w*|repair|fix\w*|complete\w*|this job|the job|that job|my job|job profile|at (my )?(home|house)|in my (home|house)|aal|person to|someone to|cancel\w*|police|gold|loan)\b/i;
+/** "want to join as electrician", "நான் பிளம்பர், சேர வேண்டும்". */
+const WANTS_JOIN = /\b(want|like|ready|interested|wish)\b.{0,12}\b(join|register|sign ?up)\b|சேர(ணும்|லாமா|\s*(வேண்டும்|வேணும்|விருப்ப|விரும்ப))|\b(join|sera?) (pannanum|venum|virumb\w*)\b/i;
 const JOINING = /\b(join|register|sign ?up|become a|work with you|work for you|get (more )?(work|customers|orders))\b/i;
 /** "i am a plumber, i want work from you": their trade and that they want work; not "i need work done". */
 const I_WORK = /\b(?:i am|i'?m|iam|naan)\s+(?:a |an |the |oru |good |experienced )*(?:\w+ )?(?:pl[uo]mm?b\w*|electric\w*|ac mechanic|ac technician|carpenter|painter)\b.*\b(?:want|need|give me|looking for|searching for|get|any|send me|venum|vendum)\s+(?:(?:some|more|any|daily|regular)\s+)*(?:work|jobs?|orders?|velai|customers?)\b(?!\s+(?:done|on |at my|in my|to be))/i;
+/** "join as painter", "register me as a plumber". */
+const JOIN_AS = /^\W*(?:please |pls )?(?:join|register|sign ?up|add)(?: me)? as (?:an? )?(?:\w+ )?\w+\W*$/i;
 const I_AM = /\b(i am|i'?m|iam|naan|myself)\b/i;
 
 /** Their age, when they say it ("i am 14 years old", "age 15"). */
@@ -52,7 +56,7 @@ registerSureText(async (ctx) => {
   if (text.split(/\s+/).length > 30) return false;
   const hire = HIRE.test(text), job = !hire && JOB.test(text) && !HOME_JOB.test(text);
   const trade = tradeIn(text);
-  const joins = !hire && !!trade && ((I_AM.test(text) && (JOINING.test(text) || job)) || I_WORK.test(text));
+  const joins = !hire && !!trade && (WANTS_JOIN.test(text) || JOIN_AS.test(text) || (I_AM.test(text) && (JOINING.test(text) || job)) || I_WORK.test(text));
   if (!hire && !job && !joins) {
     // "I want to join", "I have a hardware shop, how to add it"
     if (/\b(i|we)\b.{0,12}\b(have|own|run)\b.{0,25}\b(shop|store|medicals?)\b.{0,40}\b(add|join|register|list|include)\b|\b(add|register|list|include)\b.{0,12}\b(my|our)\b.{0,20}\b(shop|store|medicals?)\b/i.test(text)) { await chooseRole(ctx, 'shop'); return true; }

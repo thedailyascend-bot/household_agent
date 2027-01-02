@@ -4,9 +4,17 @@ import { clock } from '../clock.js';
 import { getDb } from '../db/index.js';
 import { t, type Lang } from '../i18n.js';
 
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+const TAMIL: Record<string, number> = { oru: 1, rendu: 2, moonu: 3, naalu: 4, anju: 5, aaru: 6, ezhu: 7, ettu: 8, onbathu: 9, pathu: 10 };
 /** "8", "8 years", "since 2015", "fresher". undefined: not a number of years. */
 export function readYears(text: string): number | undefined {
   if (/\b(fresher|no experience|none|nil|new|zero|illa|illai)\b|இல்லை|அனுபவம் இல்ல/i.test(text) && !/\d/.test(text)) return 0;
+  const months = /\b(\d{1,2})\s*(?:months?|mths?|maasam|masam)\b|(\d{1,2})\s*மாத/i.exec(text); // "6 months" is not 6 years
+  if (months && !/\b(years?|yrs?|varusham|varudam)\b|வருட|வருஷ|ஆண்டு/i.test(text)) return Math.floor(Number(months[1] ?? months[2]) / 12);
+  if (!/\d/.test(text)) {
+    const w = text.toLowerCase().match(/[a-z]+/g)?.find((x) => WORDS.includes(x) || TAMIL[x] !== undefined);
+    if (w && text.split(/\s+/).length <= 6) return TAMIL[w] ?? WORDS.indexOf(w);
+  }
   const since = /\b(19[6-9]\d|20\d\d)\b/.exec(text)?.[1];
   const n = since ? clock.now().getFullYear() - Number(since) : Number(text.match(/^\D{0,20}?(\d{1,2})(?!\d)/)?.[1] ?? NaN);
   return Number.isInteger(n) && n >= 0 && n <= 50 ? n : undefined;

@@ -281,12 +281,13 @@ test('a new person types a need: the AI reply comes first, then the notice with 
   const o = await outs(p);
   assert.equal(o.length, 2);
   assert.equal(o[0].text, 'Got it, a plumber for your kitchen pipe leak.');
-  assert.match(o[1].text, /Privacy policy and terms: http:\/\/localhost:\d+\/privacy\n/); // no public site set: this computer's page
-  assert.deepEqual(o[1].buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en']);
+  assert.match(o[1].text, /^Before we start/);
+  assert.deepEqual(o[1].buttons.map((b: any) => b.id), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
   assert.ok(!JSON.stringify(asked[0]).includes(p) && !JSON.stringify(asked[0]).includes('First need'), 'only their words go to the AI');
   assert.equal((await reqs(p)).length, 0);
   assert.equal((await q("select 1 from ai_answers where purpose = 'first'")).length, 0, 'not saved for reuse');
-  const url = /http:\/\/localhost:\d+\/privacy/.exec(o[1].text)![0];
+  await tap(p, 'consent:more:en');
+  const url = /http:\/\/localhost:\d+\/privacy/.exec((await outs(p)).at(-1).text)![0]; // no public site set: this computer's page
   assert.equal((await realFetch(url)).status, 200, 'the link opens');
   await tap(p, 'consent:yes:en');
   assert.equal((await q<any>('select flow from conversation_state where phone = $1', [p]))[0].flow, 'service', 'the need is carried on');
@@ -296,7 +297,9 @@ test('a new person asks a question: answered at once, not answered again after I
   const p = await newcomer('First question');
   first = { kind: 'answered', reply: 'Yes, it is free for customers.' };
   await say(p, 'is it free to use this?');
+  assert.equal((await outs(p)).length, 1, 'no notice: nothing they need yet');
   assert.equal((await outs(p))[0].text, 'Yes, it is free for customers.');
+  assert.deepEqual((await outs(p))[0].buttons.map((b: any) => b.id), ['nav:menu']);
   assert.equal((await q<any>('select pending_inbound as x from contacts where phone = $1', [p]))[0].x, null);
   first = { kind: 'need', reply: 'A plumber, sure.' };
   await say(p, 'pipe leak, need plumber today');
@@ -304,6 +307,18 @@ test('a new person asks a question: answered at once, not answered again after I
   await say(p, 'are they safe?');
   first = null;
   assert.equal((await q<any>('select pending_inbound as x from contacts where phone = $1', [p]))[0].x.inbound.text, 'pipe leak, need plumber today');
+});
+
+test('"do you have plumbers?" is answered without the notice; "yes" to it is the need', async () => {
+  const p = await newcomer('Asks then yes');
+  first = { kind: 'answered', reply: 'Yes, we have ID-verified plumbers.' };
+  await say(p, 'do you have plumbers in ambattur');
+  assert.equal((await outs(p)).length, 1);
+  await say(p, 'yes');
+  first = null;
+  assert.ok((await outs(p)).at(-1).buttons?.some((b: any) => b.id === 'consent:yes:en'), JSON.stringify(await outs(p)));
+  await tap(p, 'consent:yes:en');
+  assert.equal((await q('select 1 from requests where seeker_phone = $1', [p])).length, 1, 'the search has started');
 });
 
 test('a first message that asks AND needs: the need is kept even when the AI only answered the question', async () => {
@@ -342,7 +357,7 @@ test('AI fails on the first words: the notice alone, as before', async () => {
   await say(p, 'pipe leak, need plumber today');
   const o = await outs(p);
   assert.equal(o.length, 1);
-  assert.match(o[0].text, /before we start/);
+  assert.match(o[0].text, /^Before we start/);
 });
 
 test('a typed answer the step cannot use: the AI words replace the fixed message and the buttons stay; with the AI off, the fixed one', async () => {

@@ -2,6 +2,7 @@
 // chat's last message showed those choices. Nothing is stored: the choices are read from what was just sent.
 import { getDb } from '../db/index.js';
 import type { Ctx } from './router.js';
+import { seenUpTo, turnOf } from './turn.js';
 
 export interface Tap { id: string; title: string }
 
@@ -12,7 +13,7 @@ const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}₹ ]+/gu,
 
 /** The last message we sent them, as it was sent. */
 export async function lastOut(phone: string): Promise<any> {
-  const b = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' order by id desc limit 1", [phone])).rows[0]?.body;
+  const b = (await (await getDb()).query<{ body: any }>("select body from messages where phone = $1 and direction = 'out' and kind <> 'audio' and id < $2 order by id desc limit 1", [phone, seenUpTo(phone)])).rows[0]?.body;
   return typeof b === 'string' ? JSON.parse(b) : b;
 }
 
@@ -20,8 +21,9 @@ export async function lastOut(phone: string): Promise<any> {
 export async function shownChoices(phone: string): Promise<{ text: string; options: Tap[] }[]> {
   const db = await getDb();
   const rows = (await db.query<{ body: any }>(
-    `select body from messages where phone = $1 and direction = 'out' and id > coalesce(
-       (select id from messages where phone = $1 and direction = 'in' order by id desc offset 1 limit 1), 0) order by id desc limit 6`, [phone])).rows;
+    `select body from messages where phone = $1 and direction = 'out' and id < $2 and id > coalesce(
+       (select id from messages where phone = $1 and direction = 'in' and id < $2 order by id desc offset $3 limit 1), 0) order by id desc limit 6`,
+    [phone, seenUpTo(phone), turnOf(phone)?.upTo ? 0 : 1])).rows;
   return rows.map((r) => {
     const o = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
     const options = [...(o?.buttons ?? []), ...(o?.template?.buttons ?? []), ...(o?.sections ?? []).flatMap((x: any) => x.rows ?? [])]

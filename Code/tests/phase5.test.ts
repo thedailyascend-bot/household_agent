@@ -165,7 +165,7 @@ test('search: 3 private links, priority first then nearest; no photos, pin, name
   const msgs = await outs(s);
   const res = await lastOut(s);
   assert.equal(res.kind, 'buttons');
-  assert.match(res.body.text, /^2 verified options near Ambattur OT:\n\n1\. 2 BHK Flat · for rent · ₹18,000 \/ month · [\d.]+ k?m\nhttp:\/\/localhost:\d+\/h\/[\w-]{24}\n\n2\. 2 BHK Flat · for rent · ₹15,000 \/ month/);
+  assert.match(res.body.text, /^2 verified options near Ambattur OT:\n\n1\. 2 BHK Flat · for rent · ₹18,000 \/ month · [\d.]+ k?m\nNearby: [^\n]+\nhttp:\/\/localhost:\d+\/h\/[\w-]{24}\n\n2\. 2 BHK Flat · for rent · ₹15,000 \/ month/);
   const urls = linksIn(res);
   assert.deepEqual([await pidOf(urls[0]), await pidOf(urls[1])], [brokerListing.property_id, ownerListing.property_id]); // priority first
   assert.deepEqual(res.body.buttons.map((b: any) => b.id), ['prop:area', 'nav:menu']); // only 2: no "More options"
@@ -184,7 +184,7 @@ test('search: 3 private links, priority first then nearest; no photos, pin, name
   await text(cheap, 'Ambattur OT');
   const r2 = await lastOut(cheap);
   // The one within budget first; the ₹18,000 one follows as a close option, with how it differs
-  assert.match(r2.body.text, /^2 verified options near Ambattur OT:\n\n1\. .*₹15,000 \/ month.*\nhttp\S+\n\n2\. .*₹18,000 \/ month.*\n\(₹2,000 \/ month above your budget\)\nhttp/);
+  assert.match(r2.body.text, /^2 verified options near Ambattur OT:\n\n1\. .*₹15,000 \/ month.*\nNearby: [^\n]+\nhttp\S+\n\n2\. .*₹18,000 \/ month.*\n\(₹2,000 \/ month above your budget\)\nNearby: [^\n]+\nhttp/);
   assert.equal((await Promise.all(linksIn(r2).map(pidOf)))[0], ownerListing.property_id);
 });
 
@@ -309,9 +309,9 @@ test('More options sends the next 3; Change area asks the area again', async () 
   assert.match((await lastOut(s)).body.text, /^3 verified options near Ambattur OT:/);
   // A new request typed while looking at results starts that search at once
   await text(s, 'need 1bhk flat for rent');
-  assert.match((await lastOut(s)).body.text, /Maximum monthly rent\?/); // what it did not say is asked
+  assert.match((await lastOut(s)).body.text, /the most you can pay in a month\?/); // what it did not say is asked
   await text(s, '8000');
-  assert.match((await lastOut(s)).body.text, /Looking for: 1 BHK Flat to rent, up to ₹8,000 \/ month\.\nWhich area\?/);
+  assert.match((await lastOut(s)).body.text, /Got it: 1 BHK Flat to rent, up to ₹8,000 \/ month\.\nIs it Ambattur OT again, like last time\?/); // a new search: the last area is offered, not assumed
   await text(s, 'Korattur'); // nothing that cheap here: the closest instead
   assert.doesNotMatch((await lastOut(s)).body.text, /no listing matches/);
 });

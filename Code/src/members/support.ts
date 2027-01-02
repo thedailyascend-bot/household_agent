@@ -118,7 +118,7 @@ registerSureText(async (ctx) => {
   if (!member || (await db.query("select 1 from requests where seeker_phone = $1 and status in ('searching', 'offered')", [ctx.phone])).rows.length) return false;
   return offer(ctx, 'talk_to_team', ctx.text);
 }, 15);
-export const HUMAN = /\b(talk|speak|chat|contact|connect|pesa\w*|pesan\w*)\b.{0,25}\b(team|support|human|real person|staff|office|admin|manager|customer (care|support|service))\b|\b(team|support|human|office|admin|manager|customer care)\b.{0,15}\b(pesa\w*|pesan\w*)\b|(குழுவிடம்|ஆளுகிட்ட|ஆள்கிட்ட|ஆளிடம்|மனிதரிடம்|மனுஷங்க\S*).{0,10}பேச/i;
+export const HUMAN = /\b(customer care|help ?line|toll ?free|complaint number|(your|office|support|contact) (phone )?number)\b|\b(talk|speak|chat|contact|connect|pesa\w*|pesan\w*)\b.{0,25}\b(team|support|human|real person|staff|office|admin|manager|customer (care|support|service))\b|\b(team|support|human|office|admin|manager|customer care)\b.{0,15}\b(pesa\w*|pesan\w*)\b|(குழுவிடம்|ஆளுகிட்ட|ஆள்கிட்ட|ஆளிடம்|மனிதரிடம்|மனுஷங்க\S*).{0,10}பேச/i;
 /** "i want to talk to your team" says nothing more; "the customer did not pay me" is the message itself. */
 const saysMore = (x: string) => x.replace(HUMAN, ' ').replace(/\b(i|we|want|need|to|please|can|could|you|your|the|a|with|someone|me|my|in|is|there|any|how|do|sir|madam|now)\b/gi, ' ').split(/[^\p{L}\p{M}]+/u).filter(Boolean).length >= 2;
 registerCommand((x) => WORDS.has(norm(x)), (ctx) => startSupport(ctx));

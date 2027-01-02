@@ -65,7 +65,7 @@ async function registerWorker(phone: string, name: string, idType = 'aadhaar_mas
   await tap(phone, 'reg:id:photo');
   await tap(phone, `reg:idt:${idType}`);
   await photo(phone);
-  assert.match((await lastOut(phone)).body.text, /fingers/);
+  assert.match((await lastOut(phone)).body.text, /holding up \d fingers?\b/);
   await photo(phone);
   assert.match((await lastOut(phone)).body.text, /Last step: send a clear photo of yourself/); // shown to customers
   await text(phone, 'later');
@@ -80,20 +80,26 @@ let customer = '';
 let worker = '';
 let workerId = 0;
 
-test('privacy notice comes before anything; menu choices are blocked until consent', async () => {
+test('privacy notice comes once they chose what they need; nothing is done with it until consent', async () => {
   customer = (await (await post('/sim/api/phones', { name: 'Anitha' })).json()).phone;
   await text(customer, 'hi');
   await tap(customer, 'consent:lang:en');
+  await tap(customer, 'menu:service');
+  await text(customer, 'plumber');
+  assert.match((await lastOut(customer)).body.text, /^Before we start/);
+  await tap(customer, 'consent:more:en');
   const notice = (await lastOut(customer)).body.text;
   assert.match(notice, /never store your Aadhaar number/);
   assert.match(notice, /18 or older/);
   await tap(customer, 'consent:lang:ta');
+  assert.match((await lastOut(customer)).body.text, /^தொடங்கும் முன்/);
+  await tap(customer, 'consent:more:ta');
   assert.match((await lastOut(customer)).body.text, /ஆதார்/);
-  await tap(customer, 'menu:service');
+  await tap(customer, 'menu:service'); // the notice is on their screen now
   assert.equal((await lastOut(customer)).body.buttons[0].id, 'consent:yes:ta'); // notice again (in the picked language), not the service
   await tap(customer, 'consent:yes:ta');
-  // The "Find a worker" tap that the notice interrupted is carried out after agreeing, in Tamil.
-  assert.match((await lastOut(customer)).body.text, /உங்களுக்கு என்ன வேண்டும்/);
+  // The plumber they asked for is carried on after agreeing, in Tamil: "Find a worker" tapped again does not drop it.
+  assert.match((await lastOut(customer)).body.text, /பிளம்பர்[\s\S]*எந்தப் பகுதியில்/);
   const c = (await q('select lang, consent_version, ref from contacts where phone = $1', [customer]))[0];
   assert.equal(c.lang, 'ta');
   assert.ok(c.consent_version);
@@ -277,13 +283,13 @@ test('ID photo step: buttons for photo tips, another ID, or DigiLocker', async (
   await tap(p, 'reg:id:photo');
   await tap(p, 'reg:idt:pan');
   await photo(p); // the photo still moves on to the selfie
-  assert.match((await lastOut(p)).body.text, /fingers/);
+  assert.match((await lastOut(p)).body.text, /holding up (1 finger|[2-5] fingers)\./);
   // Selfie step: tips (with the same finger count) and why we ask; the selfie itself moves on.
   const sf = (await lastOut(p)).body;
   assert.deepEqual(sf.buttons.map((x: any) => x.id), ['reg:sf:tips', 'reg:sf:why']);
   const n = (await q<any>("select liveness_code from members where phone = $1 and role = 'owner'", [p]))[0].liveness_code;
   await tap(p, 'reg:sf:tips');
-  assert.match((await lastOut(p)).body.text, new RegExp(`Hold up ${n} fingers`));
+  assert.match((await lastOut(p)).body.text, new RegExp(`Hold up ${n} fingers?\\b`));
   await tap(p, 'reg:sf:why');
   assert.match((await lastOut(p)).body.text, /deleted 7 days after the decision/);
   await text(p, 'ok'); // not a photo: asked again, buttons still there
@@ -311,7 +317,7 @@ test('ID photo step: buttons for photo tips, another ID, or DigiLocker', async (
   assert.match((await lastOut(p)).body.text, /Submit for checking/);
   await tap(p, 'reg:edit');
   await tap(p, 'reg:edit:selfie'); // a new selfie, then the summary
-  assert.match((await lastOut(p)).body.text, /fingers/);
+  assert.match((await lastOut(p)).body.text, /holding up \d fingers?\b/);
   await photo(p);
   assert.match((await lastOut(p)).body.text, /Submit for checking/);
   assert.equal((await q<any>("select id_doc_type from members where phone = $1 and role = 'owner'", [p]))[0].id_doc_type, 'pan');

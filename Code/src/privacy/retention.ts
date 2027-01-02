@@ -73,9 +73,9 @@ export async function retentionSweep(now = clock.now()): Promise<Record<string, 
   for (const m of stale) await deleteMember(Number(m.id), { actor: 'system', reasonCode: m.status === 'draft' ? 'retention_draft' : 'retention_rejected' });
   counts.staleApplications = stale.length;
 
-  // 4. Old chat messages (and photos sent in them).
+  // 4. Old chat messages (and photos and voice notes sent in them).
   const oldImages = (await db.query<{ file: string | null }>(
-    "select body->>'file' as file from messages where created_at < $1 and kind = 'image'", [ago(RETENTION.messagesDays)])).rows;
+    "select body->>'file' as file from messages where created_at < $1 and kind in ('image', 'audio')", [ago(RETENTION.messagesDays)])).rows;
   counts.oldMessages = (await db.query('delete from messages where created_at < $1 returning id', [ago(RETENTION.messagesDays)])).rows.length;
   unlinkAll(uploadsDir(), oldImages.map((r) => r.file));
 

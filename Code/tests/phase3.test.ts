@@ -163,10 +163,12 @@ test('"Available" -> customer sees name, badge, distance (no number) -> picks ->
   // Late taps change nothing and share nothing twice.
   const before = (await outs(anitha)).length;
   await tap(anitha, `job:pick:${ravi.id}`);
+  assert.match(bodyText(await lastOut(anitha)), /Arun New is already arranged/); // answered, but the number is not sent again
+  assert.doesNotMatch(bodyText(await lastOut(anitha)), /\d{5}/);
   const [suresh] = (await alertsOf(r.id, 1)).filter((x) => x.full_name === 'Suresh Babu');
   await tap(suresh.phone, `job:avail:${suresh.id}`);
   assert.match(bodyText(await lastOut(suresh.phone)), /no longer open/);
-  assert.equal((await outs(anitha)).length, before);
+  assert.equal((await outs(anitha)).length, before + 1);
   assert.equal((await q("select 1 from audit_log where action = 'request.assigned'")).length, 1);
 });
 

@@ -15,8 +15,8 @@ import { cancelOpen, openRequestOf } from './engine.js';
 import { findPlace } from './places.js';
 import { specificWhen as readWhen } from './when.js';
 import { oneLine } from './understand.js';
-import { lastRequest, openRequest, overRequestLimit, PROBE, registerAction, reqVars, requestLike } from '../conversation/actions.js';
-import { registerChoice, setImageHandler, type Ctx } from '../conversation/router.js';
+import { lastRequest, offer, openRequest, overRequestLimit, PROBE, registerAction, reqVars, requestLike } from '../conversation/actions.js';
+import { registerChoice, registerSureText, setImageHandler, type Ctx } from '../conversation/router.js';
 
 /** The members asked about a request who have not said no. */
 async function askedOf(requestId: number) {
@@ -98,7 +98,7 @@ async function lastRequestById(phone: string, id: number) {
  *  changes it). A question ("can I change the time?") is asked back. */
 const saidOutright = (ctx: Ctx) => ctx.inbound.kind === 'text' && !/[?？]/.test(ctx.text) && !/\b(can|could|may|shall) (i|we|you)\b/i.test(ctx.text);
 /** Nothing but a time: "tomorrow morning 9", "evening 5 manikku". */
-const ONLY_TIME = /^\W*(?:(?:ok|only|please|pls|tomorrow|tmrw|today|morning|afternoon|evening|night|noon|naalaiku?|naalaikku|innaiku|innaikku|kaalai\w*|maalai\w*|at|by|around|after|before|on|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\d{1,2}(?:[:.]\d\d)?|am|pm|mani\w*|o'?clock|will do|podhum|vaanga)\W*|\d{1,2}(?:[:.]\d\d)?(?:am|pm)\W*)+$/i;
+const ONLY_TIME = /^\W*(?:(?:ok|not|in (?:\d{1,2}|an?|one|two|half an) (?:minutes?|mins?|hours?|hrs?)|after (?:\d{1,2}|an?|one|two|half an) (?:minutes?|mins?|hours?|hrs?)|only|please|pls|tomorrow|tmrw|today|morning|afternoon|evening|night|noon|naalaiku?|naalaikku|innaiku|innaikku|kaalai\w*|maalai\w*|at|by|around|after|before|on|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\d{1,2}(?:[:.]\d\d)?|am|pm|mani\w*|o'?clock|will do|podhum|vaanga)\W*|\d{1,2}(?:[:.]\d\d)?(?:am|pm)\W*)+$/i;
 registerAction({
   name: 'set_time',
   needs: 'time',
@@ -127,7 +127,7 @@ registerAction({
 registerAction({
   name: 'make_urgent',
   about: 'Mark their open request as urgent (needed now).',
-  rule: (t) => /\b(urgent|urgently|asap|emergency|immediately|right now|quickly)\b|seekiram|sikiram|சீக்கிரம்|உடனே/.test(t),
+  rule: (t) => !/\b(?:not|no|isn'?t|isnt|nothing) (?:(?:so|very|that|too|really|at all|an?|any) )*(?:urgent|urgency|emergency|hurry|rush)\b|அவசரம் இல்லை|அவசரமில்லை|\bavasaram (?:illa|ila|kidaiyathu)/.test(t) && /\b(urgent|urgently|asap|emergency|immediately|right now|quickly)\b|seekiram|sikiram|\budan[ae]\w*\b|\bavasaram\b|சீக்கிரம்|உடனே|அவசரம்/.test(t),
   order: 26,
   plan: async (ctx) => {
     const r = await openRequest(ctx.phone);
@@ -143,12 +143,16 @@ registerAction({
   },
 });
 
+// "found another plumber": names a trade, but asks for nobody
+const FOUND_ONE = /^\W*(?:(?:ok|sorry|sir|madam|i|we|already|have)\W+)*(?:found|got|arranged) (?:an?other |an? )(?:plumber|electrician|carpenter|painter|mechanic|worker|person)(?: (?:already|nearby|now|sir|madam|thanks|myself))*\W*$/i;
+registerSureText(async (ctx) => FOUND_ONE.test(ctx.text) && !!(await openRequest(ctx.phone)) && offer(ctx, 'cancel_request', ctx.text), 8);
+
 // ---------------------------------------------------------------- another area
 registerAction({
   name: 'change_area',
   needs: 'place',
   about: 'Ask again for their open (or last unanswered) request in another area. Value: the area, PIN code or landmark.',
-  rule: (t) => /\b(change|move|switch|shift)\b.*\b(area|place|location|address)\b|\b(instead|not) (in|at|near)\b|\barea (is|to)\b/.test(t) && !!findPlace(t),
+  rule: (t) => /\b(change|move|switch|shift)\b.*\b(area|place|location|address)\b|\b(instead|not) (in|at|near)\b|\barea (is|to)\b|\bwrong (area|place|location|address)\b/.test(t) && !!findPlace(t),
   order: 24,
   plan: async (ctx, value) => {
     const r = (await openRequest(ctx.phone)) ?? (await lastRequest(ctx.phone).then((x) => (x && ['unanswered', 'cancelled'].includes(x.status) ? x : undefined)));

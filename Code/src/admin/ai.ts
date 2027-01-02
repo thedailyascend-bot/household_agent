@@ -4,12 +4,13 @@ import express, { type Router } from 'express';
 import { getDb } from '../db/index.js';
 import { aiGuide, aiOn } from '../services/ai.js';
 import { checkLimits, saveLimits, usageReport, type AiLimits } from '../services/aiUsage.js';
+import { voiceReport } from '../services/voice.js';
 import { currentAdmin } from './auth.js';
 
 export function aiAdminRouter(): Router {
   const r = express.Router();
 
-  r.get('/admin/api/ai/usage', async (_req, res) => { res.json(await usageReport()); });
+  r.get('/admin/api/ai/usage', async (_req, res) => { res.json({ ...(await usageReport()), voice: await voiceReport() }); });
 
   r.post('/admin/api/ai/limits', async (req, res) => {
     const l = req.body?.limits as AiLimits;

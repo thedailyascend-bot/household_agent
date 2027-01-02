@@ -15,6 +15,7 @@ import { referableSql } from '../members/members.js';
 import { send } from '../messaging/outbox.js';
 import { BADGE } from '../privacy/policy.js';
 import { siteBase } from '../website/siteBase.js';
+import { nearbyOf, type Near } from '../services/nearby.js';
 import { enquire, filesOf, formatPrice, titleOf, type PType, type Purpose } from './listings.js';
 
 export const LINK_DAYS = 7;
@@ -43,6 +44,8 @@ export async function makeLink(listingId: number, seekerPhone: string, distanceM
 
 export interface HousePage {
   token: string; lang: Lang; seekerPhone: string; distanceM: number | null; chosen: boolean;
+  /** Stations, hospital, school... with rounded distances: never the exact place. */
+  near: Near[];
   /** The listing has ended since it was chosen; the page stays for the seeker until KEEP_CHOSEN_DAYS after choosing. */
   ended: boolean;
   listing: { id: number; propertyId: string; purpose: Purpose; ptype: PType; bhk: number | null; price: number;
@@ -57,6 +60,7 @@ export async function openLink(token: string, opts: { markOpened?: boolean } = {
   const r = (await db.query<any>(
     `select k.token, k.seeker_phone, k.distance_m, k.expires_at, k.chosen_at, c.lang,
             l.id, l.property_id, l.purpose, l.ptype, l.bhk, l.price, l.size_sqft, l.area, l.description, l.status, m.role,
+            st_y(l.location::geometry) as lat, st_x(l.location::geometry) as lng,
             (l.status = 'active' and ${referableSql('m')}) as live, ${referableSql('m')} as referable
      from property_links k join contacts c on c.phone = k.seeker_phone
        join listings l on l.id = k.listing_id join members m on m.id = l.member_id
@@ -71,6 +75,7 @@ export async function openLink(token: string, opts: { markOpened?: boolean } = {
   if (opts.markOpened) await db.query('update property_links set opened_at = coalesce(opened_at, $2) where token = $1', [token, clock.now()]);
   return { kind: 'ok', page: {
     token, lang, seekerPhone: r.seeker_phone, distanceM: r.distance_m === null ? null : Number(r.distance_m), chosen: !!r.chosen_at, ended: !r.live,
+    near: r.lat == null ? [] : nearbyOf(Number(r.lat), Number(r.lng)),
     listing: { id: Number(r.id), propertyId: r.property_id, purpose: r.purpose, ptype: r.ptype, bhk: r.bhk, price: Number(r.price),
       sizeSqft: r.size_sqft === null ? null : Number(r.size_sqft), area: r.area, description: r.description, role: r.role,
       photos: (await filesOf(Number(r.id), 'photo')).length },

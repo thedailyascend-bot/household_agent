@@ -94,6 +94,9 @@ export async function requestLike(ctx: Ctx, r: LastRequest, change: Partial<{ la
 
 // ---------------------------------------------------------------- requests
 const AGAIN = /\b(request|ask|search|try|send|post|look|find|check|alert|message)(ing|ed|s)?\b.*\b(again|once more|one more time|another time)\b|^(again|retry|try again|repeat|resend|re-?request|re-?send|ask again|search again)\b|marupadi|marubadi|thirumba|innoru (thadava|thadavai|murai)|மறுபடி|மீண்டும்|திரும்ப/;
+/** "i fixed it myself no need", "my husband repaired it", "no need now": asked first, like every cancel. */
+const SOLVED = /^\W*(?:(?:ippo|ippa|ok|sari|sir|இப்போ|இப்போது) )*(?:vendam|vendaam|venaam|வேண்டாம்)(?: (?:sir|madam|ippo|thanks|nandri|நன்றி))*\W*$|\b(?:found|got|arranged) (?:some ?one|some ?body|another (?:person|guy|man|one|plumber|electrician|worker)|other person)(?: else| already| nearby| myself| now| sir| madam| thanks)*\W*$|\b(fixed|repaired|solved|sorted|managed)\b.{0,12}\b(it|that|this|myself|ourselves|himself|already)\b|\b(got|is|was|been) (fixed|repaired|solved|sorted)\b|\b(no need|not needed|not required|no longer (needed|required))( now| any ?more| sir| madam| thanks| thank you)*\W*$|\bsari (aa?yi(du)?chu|pannitt?(en|om))\b/i;
+const NOT_SOLVED = /\b(not|never|isn'?t|wasn'?t|didn'?t|can|could|want|need|get|please|pls|should|to be) (\w+ ){0,3}(fixed|repaired|solved|sorted)\b|[?？]/i;
 export const CANCEL = /\b(cancel|stop)\b.*\b(request|search|searching|looking|it|this|that|order|booking)\b|\b(do not|don'?t|no) (need|want)\b.*\b(any ?more|now|it|that)\b|ரத்து/;
 const STATUS = /\b(status|any updates?|update on|what happened|where is my|how (long|much time)( more)?( will| is| does)?( it| he| she| they)?( be| take| come| to come| reach| wait)?(?=\W*$)|(evlo|evalavu|evvalavu) (neram|nerum|time)|where (is|r|are) (he|she|him|they|the (plumber|electrician|carpenter|painter|mechanic|worker|person|guy))|where'?s (he|she|my|the (plumber|electrician|carpenter|painter|mechanic|worker))|when (will|is) (he|she|they|the \w+) (come|coming|reach|arriv)\w*|(he|she|they|worker|\w+) (is|are) (still )?late\b.{0,12}\bwhat (to|can i|should i|shall i)|did anyone|has anyone|anyone (free|coming|available|replied)|is (someone|anyone) coming)\b|enna aachu|ennachu|என்ன ஆச்சு/;
 
@@ -121,7 +124,7 @@ export function setBookingNamed(f: typeof bookingNamed): void { bookingNamed = f
 registerAction({
   name: 'cancel_request',
   about: 'Cancel their open request (people nearby stop being asked).',
-  rule: (t) => CANCEL.test(t),
+  rule: (t) => CANCEL.test(t) || (SOLVED.test(t) && !NOT_SOLVED.test(t)),
   order: 40,
   plan: async (ctx, _v, picked) => {
     const r = await openRequest(ctx.phone);
@@ -183,7 +186,7 @@ for (const a of [
   commandAction('report_problem', 'report', 'Show the list to report someone, ONLY when they ask to report but do not say what went wrong (if they say what went wrong, use complain).'),
   commandAction('appeal', 'appeal', 'Appeal a pause or rejection of their membership.'),
   commandAction('grievance', 'grievance', 'Raise a privacy or data grievance.'),
-  commandAction('delete_my_data', 'delete my data', 'Delete all their data (they are asked to confirm).'),
+  { ...commandAction('delete_my_data', 'delete my data', 'Delete all their data (they are asked to confirm).'), rule: (x: string) => /\b(delete|erase|remove|clear)\b.{0,12}\bmy (data|account|details|info\w*|chats?|messages)\b/.test(x) },
   commandAction('help', 'help', 'Show help.'),
   commandAction('menu', 'menu', 'Show the main menu.'),
 ]) registerAction(a);
@@ -194,7 +197,7 @@ const MEMBER_ACTIONS = new Set(['edit_profile', 'duty_off', 'duty_on', 'my_plan'
   'find_employee', 'my_job_profile', 'job_looking']);
 /** Help as a customer (finding a worker, item or house; their requests): a member gets it only when they ask. */
 const CUSTOMER_ACTIONS = new Set(['repeat_request', 'cancel_request', 'request_status', 'change_search', 'property_alert', 'stop_property_alerts',
-  'complain', 'change_person', 'cancel_match', 'find_another', 'went_well', 'shop_stock', 'more_shops', 'notify_me', 'book_again', 'set_time', 'make_urgent', 'change_area',
+  'complain', 'change_person', 'cancel_match', 'find_another', 'has_arrived', 'went_well', 'shop_stock', 'more_shops', 'notify_me', 'book_again', 'set_time', 'make_urgent', 'change_area',
   'add_details', 'ask_shops', 'report_problem', 'find_worker', 'find_item', 'property', 'join_jobs']);
 
 // ---------------------------------------------------------------- asking and doing

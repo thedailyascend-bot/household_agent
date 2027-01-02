@@ -28,8 +28,12 @@ const DEMAND_TA = /சாதி|ஜாதி|(இந்து|முஸ்லி
 /** "only brahmin", "no north indian": a demand about who a person is, not about the work. */
 export const unfairDemand = (text: string): boolean => { DEMAND.lastIndex = 0; return DEMAND.test(text) || DEMAND_TA.test(text); };
 
+/** "Hi, good morning sir, my fridge ...", "also my daughter needs ...": the words before the job. */
+const LEAD = /^(?:[\s,.!]*(?:hi+|hello|hey|dear|vanakkam|good (?:morning|afternoon|evening|night)|sir|madam|and|also|வணக்கம்)(?=[\s,.!]))+[\s,.!]*/iu;
+export const noLead = (s: string): string => { const x = s.replace(LEAD, ''); return x.trim().length >= 4 ? x : s; };
+
 export function cleanJob(said: string): Clean {
-  let s = said;
+  let s = noLead(said);
   const address: string[] = [];
   let hid = false;
   const fair = unfairDemand(s);

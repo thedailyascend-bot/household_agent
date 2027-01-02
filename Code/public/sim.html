@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f0f2f5">
 <title>Household Agent · Simulator</title>
 <link rel="icon" type="image/png" href="/brand/favicon.png">
 <style>
@@ -52,8 +53,9 @@
   .row.on { background: var(--active); }
   .row .body { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
   .row .l1, .row .l2 { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .row .nm { flex: 1; font-size: 16.5px; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .tm { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .row .nm { flex: 0 1 auto; min-width: 0; font-size: 16.5px; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .l1 .tagl { flex: 0 4 auto; min-width: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .tm { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .row.unread .tm { color: var(--green-2); font-weight: 600; }
   .row .pv { flex: 1; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 3px; min-width: 0; }
   .row .pv span { overflow: hidden; text-overflow: ellipsis; }
@@ -126,6 +128,7 @@
 
   .msg { display: flex; flex-direction: column; max-width: min(65%, 560px); margin-top: 2px; }
   .msg.first { margin-top: 10px; }
+  .msg.has-btns + .msg { margin-top: 8px; }
   .msg.in { align-self: flex-end; align-items: flex-end; }    /* sent by this phone */
   .msg.out { align-self: flex-start; align-items: flex-start; } /* sent by the agent */
   .bub { position: relative; padding: 6px 7px 8px 9px; border-radius: 8px; box-shadow: var(--sh); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 92px; }
@@ -138,7 +141,7 @@
   .msg.first.out .bub::before { left: -8px; background: var(--bot); clip-path: polygon(0 0, 100% 0, 100% 100%); }
   .bub .hd { font-weight: 700; margin-bottom: 4px; white-space: normal; }
   .bub .ft { color: var(--muted); font-size: 13px; margin-top: 4px; white-space: normal; }
-  .bub .meta { float: right; position: relative; top: 7px; margin: -10px 0 -5px 12px; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; line-height: 15px; color: var(--muted); white-space: nowrap; }
+  .bub .meta { float: right; position: relative; top: 7px; margin: -6px 0 -3px 12px; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; line-height: 15px; color: var(--muted); white-space: nowrap; }
   .bub .meta svg { width: 16px; height: 11px; }
   .bub .clear { clear: both; }
   .bub a { color: var(--link); }
@@ -183,9 +186,16 @@
   .pay-note { margin-top: 6px; font-size: 12px; color: var(--muted); white-space: normal; }
   .tpl { display: inline-block; font-size: 11px; font-weight: 600; color: var(--muted); background: rgba(11,20,26,.06); border-radius: 4px; padding: 0 5px; margin-bottom: 4px; }
 
+  /* back to the newest message, with how many came in meanwhile */
+  .jump { position: absolute; right: 16px; bottom: 76px; z-index: 3; width: 42px; height: 42px; border-radius: 50%; background: #fff; color: #54656f; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(11,20,26,.3); }
+  .jump[hidden] { display: none; }
+  .jump .n { position: absolute; top: -6px; right: -2px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--green); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  .jump .n:empty { display: none; }
+  .skip-here { display: none; }
+
   /* composer */
   .composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px 16px 10px; background: var(--head); flex: none; position: relative; }
-  .composer .box { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 2px 6px 2px 4px; border-radius: 24px; background: #fff; box-shadow: var(--sh); }
+  .composer .box { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 2px 6px 2px 4px; border-radius: 24px; background: #fff; box-shadow: var(--sh); }
   .composer input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 15px; padding: 10px 4px; }
   .composer input::placeholder { color: var(--muted); }
   .send { width: 44px; height: 44px; border-radius: 50%; background: var(--green-ink); color: #fff; display: grid; place-items: center; flex: none; transition: transform .1s, background .15s; }
@@ -351,6 +361,43 @@
     #newPop, #skipPop { left: 8px; right: 8px !important; width: auto !important; max-width: none; }
     .attach-pop { left: 8px; right: 8px; min-width: 0; }
   }
+  @media (max-width: 760px) {
+    /* reading size and spacing of the real app */
+    .bub { font-size: 16px; line-height: 21px; padding: 7px 9px 8px 10px; }
+    .bub .meta { font-size: 11.5px; }
+    .choice-q { font-size: 14px; }
+    .btns button { font-size: 16px; }
+    .note-e2e { font-size: 12.5px; margin-top: 0; }
+    .row .pv { font-size: 14.5px; }
+    .side-head h1 { font-size: 21px; }
+    .clockbar { margin: 0 12px 8px; padding: 4px 4px 4px 12px; }
+    .chips { padding: 8px 12px 6px; }
+    /* the name gets the room; "Simulated" moves beside the number, and the clock is one tap away in the chat too */
+    .conv-head .simtag { display: none; }
+    .skip-here { display: grid; }
+    /* while typing, the photo and voice buttons make room for the words */
+    .composer.has-text .extra { display: none; }
+    .composer:not(.has-text) .send { background: #a9b8b5; }
+    .jump { right: 10px; bottom: calc(70px + env(safe-area-inset-bottom)); }
+    .msgs, .list, .sh-body { scrollbar-width: none; }
+    .msgs::-webkit-scrollbar, .list::-webkit-scrollbar, .sh-body::-webkit-scrollbar { display: none; }
+    #skipPop.over-chat { position: fixed; z-index: 30; top: calc(64px + env(safe-area-inset-top)) !important; }
+  }
+  .conv-head .t small .sim-s { display: none; }
+  @media (max-width: 760px) { .conv-head .t small .sim-s { display: inline; } }
+  /* a phone on its side: more room for the chat */
+  @media (max-height: 480px) and (pointer: coarse) {
+    .conv-head { height: calc(48px + env(safe-area-inset-top)); }
+    .conv-head .av.sm { width: 32px; height: 32px; }
+    .mapbox { height: 44dvh; }
+    dialog.sheet { max-height: 96dvh; }
+  }
+  /* no grey flash, no double-tap zoom, and pulling down in a chat does not reload the page */
+  button, a, .row, .opt { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  html, body { overscroll-behavior: none; }
+  .msgs, .list, .sh-body { overscroll-behavior: contain; }
+  .row:active { background: var(--active); }
+  button:focus-visible, .row:focus-visible, a:focus-visible { outline: 2px solid var(--green-ink); outline-offset: 2px; }
   /* touch: finger-sized controls, 16px text in boxes so iOS does not zoom in */
   @media (pointer: coarse), (max-width: 760px) {
     .search input, .composer input, .pop input[type=text], .pop select { font-size: 16px; }
@@ -453,11 +500,13 @@ function el(tag, attrs = {}, ...kids) {
 }
 function svg(d, vb = '0 0 24 24', cls = 'i') { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', vb); s.setAttribute('class', cls); s.innerHTML = d; return s; }
 const ICO = {
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', down: '<path d="m6 9 6 6 6-6"/>',
   pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/>',
   cam: '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="12.5" r="3.3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="m6 6 12 12M18 6 6 18"/>', back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', reply: '<path d="M10 8 5 12l5 4"/><path d="M5 12h9a5 5 0 0 1 5 5v1"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', shield: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>', stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
   pay: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/>',
   user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-4 3.8-6.2 7.5-6.2s6.7 2.2 7.5 6.2"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>', warn: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/>',
@@ -504,6 +553,7 @@ function preview(m) {
     case 'choice': return b.title;
     case 'location': return `📍 ${b.name || 'Location'}`;
     case 'contact': return `👤 ${b.name}`;
+    case 'audio': return '🎤 Voice message';
     case 'image': return b.private ? '📷 Photo (private)' : `📷 ${b.caption || 'Photo'}`;
     case 'buttons': case 'list': case 'location_request': return (b.header ? b.header + ': ' : '') + b.text;
     case 'document': return b.private ? '📄 Certificate (private)' : `📄 ${b.filename}`;
@@ -539,10 +589,9 @@ function renderList() {
     return el('div', { class: `row${p.c.phone === state.active ? ' on' : ''}${p.unread ? ' unread' : ''}`, tabindex: '0', role: 'button', onclick: () => openChat(p.c.phone), onkeydown: (e) => e.key === 'Enter' && openChat(p.c.phone) },
       avatar(p.c.display_name, p.c.phone),
       el('div', { class: 'body' },
-        el('div', { class: 'l1' }, el('span', { class: 'nm' }, p.c.display_name || fmtPhone(p.c.phone)), lm ? el('span', { class: 'tm' }, listTime(lm.created_at)) : null),
+        el('div', { class: 'l1' }, el('span', { class: 'nm' }, p.c.display_name || fmtPhone(p.c.phone)), whoLabel(p) ? el('span', { class: 'tagl who', title: 'What this phone is' }, whoLabel(p)) : null, lm ? el('span', { class: 'tm' }, listTime(lm.created_at)) : null),
         el('div', { class: 'l2' },
           el('span', { class: 'pv' }, mine ? svg(TICKS, '0 0 15 11', '') : null, el('span', {}, lm ? preview(lm) : fmtPhone(p.c.phone))),
-          whoLabel(p) ? el('span', { class: 'tagl who', title: 'What this phone is' }, whoLabel(p)) : null,
           inFlow(p) ? el('span', { class: 'tagl flow' }, FLOW[p.c.flow] ?? p.c.flow) : null,
           p.unread ? el('span', { class: 'badge' }, p.unread) : null)));
   }));
@@ -598,10 +647,16 @@ function openChat(phone) {
   const msgs = el('div', { class: 'msgs' });
   const stream = el('div', { class: 'stream' });
   msgs.append(stream);
-  p.view = { msgs, stream, lastDay: null, lastDir: null };
+  const jumpN = el('span', { class: 'n' });
+  const jump = el('button', { class: 'jump', hidden: true, 'aria-label': 'Go to the newest message', onclick: () => msgs.scrollTo({ top: msgs.scrollHeight, behavior: 'smooth' }) }, svg(ICO.down), jumpN);
+  const away = () => { const far = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight > 160; jump.hidden = !far; if (!far) { p.view.missed = 0; jumpN.textContent = ''; } };
+  msgs.addEventListener('scroll', away, { passive: true });
+  p.view = { msgs, stream, lastDay: null, lastDir: null, missed: 0, missedOne: () => { p.view.missed += 1; jumpN.textContent = p.view.missed; jump.hidden = false; } };
 
-  const input = el('input', { type: 'text', placeholder: 'Type a message', 'aria-label': 'Message' });
-  const send = () => { const text = input.value.trim(); if (!text) return; input.value = ''; sendInbound(phone, { kind: 'text', text }); };
+  const input = el('input', { type: 'text', placeholder: 'Message', 'aria-label': 'Message', enterkeyhint: 'send', autocomplete: 'off', autocapitalize: 'sentences' });
+  const send = () => { const text = input.value.trim(); if (!text) return; input.value = ''; hasText(); sendInbound(phone, { kind: 'text', text }); };
+  const hasText = () => input.closest('.composer')?.classList.toggle('has-text', !!input.value.trim());
+  input.addEventListener('input', hasText);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
   const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,application/pdf', hidden: true });
   file.addEventListener('change', () => {
@@ -617,19 +672,22 @@ function openChat(phone) {
     el('button', { class: 'menu-it', role: 'menuitem', onclick: () => { attachPop.hidden = true; sendDemoPhoto(p); } }, el('span', { class: 'mi', style: 'background:#7f66ff' }, svg(ICO.cam)), el('span', {}, 'Demo photo', el('small', {}, 'A made-up picture for the step the agent asked for'))));
   const attachBtn = el('button', { class: 'ib', title: 'Attach', 'aria-label': 'Attach', onclick: (e) => { e.stopPropagation(); attachPop.hidden = !attachPop.hidden; attachBtn.classList.toggle('on', !attachPop.hidden); } }, svg(ICO.plus));
   p.attachPop = attachPop; p.attachBtn = attachBtn;
-  const demoBtn = el('button', { class: 'ib', title: 'Send a demo photo (selfie, ID, signboard or property)', 'aria-label': 'Send a demo photo', onclick: () => sendDemoPhoto(p) }, svg(ICO.cam));
+  const demoBtn = el('button', { class: 'ib extra', title: 'Send a demo photo (selfie, ID, signboard or property)', 'aria-label': 'Send a demo photo', onclick: () => sendDemoPhoto(p) }, svg(ICO.cam));
+
+  const micBtn = el('button', { class: 'ib extra', title: 'Record a voice message', 'aria-label': 'Record a voice message', onclick: () => recordVoice(phone, micBtn) }, svg(ICO.mic));
 
   const sim = p.c.channel === 'sim';
   document.getElementById('conv').replaceChildren(
     el('header', { class: 'conv-head' },
       el('button', { class: 'ib back', 'aria-label': 'Back to chats', onclick: leaveChat }, svg(ICO.back)),
       avatar(p.c.display_name, phone, 'sm'),
-      el('div', { class: 't' }, el('b', {}, p.c.display_name || fmtPhone(phone)), el('small', {}, fmtPhone(phone), el('span', { class: 'with' }, ' · chatting with the Household Agent'))),
+      el('div', { class: 't' }, el('b', {}, p.c.display_name || fmtPhone(phone)), el('small', {}, sim ? el('span', { class: 'sim-s' }, 'Simulated · ') : null, fmtPhone(phone), el('span', { class: 'with' }, ' · chatting with the Household Agent'))),
+      el('button', { class: 'ib skip-here', title: 'Skip time', 'aria-label': 'Skip time', onclick: (e) => openSkip(e, true) }, svg(ICO.clock)),
       el('span', { class: 'simtag' }, sim ? 'Simulated phone' : 'Real WhatsApp')),
-    msgs,
+    msgs, jump,
     sim ? el('div', { class: 'composer' }, attachPop, file,
-      el('div', { class: 'box' }, attachBtn, input, demoBtn),
-      el('button', { class: 'send', title: 'Send', 'aria-label': 'Send', onclick: send }, svg(SEND)))
+      el('div', { class: 'box' }, attachBtn, input, demoBtn, micBtn),
+      el('button', { class: 'send', title: 'Send', 'aria-label': 'Send', onpointerdown: (e) => e.preventDefault(), onclick: send }, svg(SEND)))
       : el('div', { class: 'readonly' }, 'Real phone: reply from the phone itself'));
 
   stream.append(el('div', { class: 'note-e2e' }, svg(ICO.lock, '0 0 24 24', 'i'), ' This is a simulated chat. Messages stay on this computer and never reach a real phone.'));
@@ -663,6 +721,45 @@ function sendDemoPhoto(p) {
   sendInbound(p.c.phone, { kind: 'image', dataUrl: c.toDataURL('image/png') });
 }
 
+/** The recording as 16 kHz mono WAV: the speech service does not take the browser's own format. */
+async function toWav(blob) {
+  const ac = new AudioContext();
+  const sound = await ac.decodeAudioData(await blob.arrayBuffer()).finally(() => ac.close());
+  const off = new OfflineAudioContext(1, Math.ceil(sound.duration * 16000), 16000);
+  const src = off.createBufferSource(); src.buffer = sound; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const str = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+  pcm.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+  return new Blob([v.buffer], { type: 'audio/wav' });
+}
+
+/** A voice message from this computer's microphone: tap to start, tap again to send. Stops by itself before 30 seconds. */
+let recording = null;
+async function recordVoice(phone, btn) {
+  if (recording) { recording.stop(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('The microphone is not available. Allow it in the browser and try again.', 'bad'); return; }
+  const parts = [], rec = new MediaRecorder(stream);
+  recording = rec;
+  btn.replaceChildren(svg(ICO.stop)); btn.classList.add('on'); btn.style.color = '#d3396d'; btn.title = 'Stop and send'; btn.setAttribute('aria-label', 'Stop and send');
+  const limit = setTimeout(() => rec.state === 'recording' && rec.stop(), 28000);
+  rec.ondataavailable = (e) => parts.push(e.data);
+  rec.onstop = () => {
+    clearTimeout(limit); recording = null;
+    stream.getTracks().forEach((t) => t.stop());
+    btn.replaceChildren(svg(ICO.mic)); btn.classList.remove('on'); btn.style.color = ''; btn.title = 'Record a voice message'; btn.setAttribute('aria-label', 'Record a voice message');
+    toWav(new Blob(parts, { type: rec.mimeType })).then((wav) => {
+      const rd = new FileReader();
+      rd.onload = () => sendInbound(phone, { kind: 'voice', dataUrl: rd.result });
+      rd.readAsDataURL(wav);
+    }).catch(() => toast('Nothing was recorded. Try again.', 'bad'));
+  };
+  rec.start();
+}
+
 function sendInbound(phone, body) {
   const p = state.phones.get(phone);
   if (p) { p.awaiting = true; setTimeout(() => p.awaiting && showTyping(p), 350); } // the agent "types" until its reply arrives
@@ -692,7 +789,7 @@ function appendMessage(p, m) {
   const bub = el('div', { class: 'bub' });
   let btns = null;
   // Like WhatsApp, a web address in a message is a link (property house pages open in a new tab).
-  const linked = (text) => String(text).split(/(https?:\/\/[^\s]+)/).map((part, i) => (i % 2 ? el('a', { href: part, target: '_blank', rel: 'noopener noreferrer', class: 'msg-link' }, part) : part));
+  const linked = (text) => String(text).split(/(https?:\/\/[^\s]+)/).map((part, i) => (i % 2 ? el('a', { href: part, target: '_blank', rel: 'noopener noreferrer', class: 'msg-link' }, part) : part)).flatMap((x) => (typeof x === 'string' ? x.split(/\*([^*\n]+)\*/).map((w, i) => (i % 2 ? el('b', {}, w) : w)) : [x])); // *bold*, as WhatsApp shows it
   const prompt = (header, text, footer) => { if (header) bub.append(el('div', { class: 'hd' }, header)); bub.append(...linked(text)); if (footer) bub.append(el('div', { class: 'ft' }, footer)); };
 
   switch (b.kind) {
@@ -719,6 +816,9 @@ function appendMessage(p, m) {
       break;
     case 'contact':
       bub.append(el('div', { class: 'vcard' }, el('span', { class: 'vc-av' }, svg(ICO.user)), el('div', {}, el('b', {}, b.name), el('small', {}, b.number))));
+      break;
+    case 'audio':
+      bub.append(el('audio', { controls: true, preload: 'metadata', src: `/sim/media/${b.file}`, style: 'width:240px;max-width:100%;height:40px;display:block' }));
       break;
     case 'image':
       if (b.private) bub.append(el('div', { class: 'private' }, el('span', { class: 'pi' }, svg(ICO.shield)), el('div', {}, b.purpose === 'company_doc' ? 'Company certificate' : `${b.purpose === 'signboard' ? 'Signboard' : 'Verification'} photo`, el('small', {}, 'Stored privately · only the team can open it'))));
@@ -938,6 +1038,7 @@ function addMessage(m) {
     if (typing && m.direction === 'in') { p.view.stream.append(typing); p.typing = typing; } // still waiting for the reply
     if (m.direction === 'out') { p.awaiting = false; clearTimeout(p.typingT); }
     if (near || m.direction === 'in') p.view.msgs.scrollTop = p.view.msgs.scrollHeight;
+    else p.view.missedOne();
   } else if (m.direction === 'out') p.unread = (p.unread ?? 0) + 1;
 }
 async function loadPhone(c) {
@@ -992,12 +1093,15 @@ document.getElementById('realBtn').addEventListener('click', async () => {
   try { showClock(await api('/sim/api/clock/real', {})); toast('The app clock shows real time again'); } catch { /* api() showed the error */ }
 });
 document.getElementById('skipBtns').replaceChildren(...SKIPS.map(([label, minutes]) => el('button', { onclick: () => skip({ minutes }, label) }, label)));
-document.getElementById('skipBtn').addEventListener('click', async (e) => {
+async function openSkip(e, overChat = false) {
   e.stopPropagation();
   if (!skipPop.hidden) { skipPop.hidden = true; return; }
+  (overChat ? document.body : document.querySelector('.side')).append(skipPop); // the chat list is hidden while a chat is open on a phone
+  skipPop.classList.toggle('over-chat', overChat);
   skipPop.hidden = false;
   await refreshClock();
-});
+}
+document.getElementById('skipBtn').addEventListener('click', (e) => openSkip(e));
 
 // ---------- popovers ----------
 const newPop = document.getElementById('newPop');
@@ -1031,7 +1135,7 @@ async function syncNewForm() {
 }
 document.getElementById('newAs').addEventListener('change', syncNewForm);
 
-function openNew() { newPop.hidden = false; syncNewForm(); document.getElementById('newName').focus(); }
+function openNew() { newPop.hidden = false; syncNewForm(); if (!touch.matches) document.getElementById('newName').focus(); } // on a phone the keyboard would hide the form
 async function addPhone() {
   const name = document.getElementById('newName');
   const as = document.getElementById('newAs').value;

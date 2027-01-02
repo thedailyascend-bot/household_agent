@@ -130,7 +130,7 @@ test('search results: 3 private links, More options for the next; the photos are
   await text(s, 'Ambattur OT');
   const msgs = await outs(s);
   const first = msgs.at(-1);
-  assert.match(first.body.text, /^3 verified options near Ambattur OT:\n\n1\. 2 BHK Flat · for rent · ₹[\d,]+ \/ month · [\d.]+ k?m\nhttp:\/\/localhost:\d+\/h\/[\w-]{24}\n\n2\./);
+  assert.match(first.body.text, /^3 verified options near Ambattur OT:\n\n1\. 2 BHK Flat · for rent · ₹[\d,]+ \/ month · [\d.]+ k?m\nNearby: [^\n]+\nhttp:\/\/localhost:\d+\/h\/[\w-]{24}\n\n2\./);
   assert.match(first.body.text, /Each link is only for you\.$/);
   assert.deepEqual(ids(first), ['prop:more', 'prop:area', 'nav:menu']);
   assert.ok(!msgs.some((m) => m.kind === 'image' || m.body.headerImage), 'no photos in the chat');

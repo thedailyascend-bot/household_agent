@@ -6,7 +6,7 @@ import { api, el, fmtTime, table, tag, toast, ask } from '../app.js';
 // is about 1/88 of a dollar, so two fewer are enough (never below 2).
 let RATE = 88;
 const usd = (n, d = 5) => `₹${(Number(n || 0) * RATE).toLocaleString('en-IN', { minimumFractionDigits: Math.max(2, d - 2), maximumFractionDigits: Math.max(2, d - 2) })}`;
-const PURPOSE = { first: 'First words, before the notice', decide: 'Decided what to do', read: 'Read before a fixed answer', verify: 'Checked photos of someone joining', reader: 'Read a request', guide: 'Answered a question', answer: 'Other reply', test: 'Test from Settings' };
+const PURPOSE = { first: 'First words, before the notice', decide: 'Decided what to do', read: 'Read before a fixed answer', verify: 'Checked photos of someone joining', reader: 'Read a request', guide: 'Answered a question', answer: 'Other reply', test: 'Test from Settings', assistant: 'Ask AI on the dashboard' };
 
 // A round meter: the share of a limit used, green under 70%, amber under 90%, red from 90%.
 const SVG = 'http://www.w3.org/2000/svg';
@@ -150,8 +150,16 @@ async function draw(box) {
     : el('p', { class: 'muted' }, 'No AI calls yet.');
 
   const card = (title, ...kids) => el('div', { class: 'card' }, el('h3', { style: 'margin-top:0' }, title), ...kids);
-  box.replaceChildren(meters, tiles, limitsCard, tryCard,
+  // speech (Azure, free plan): counted in minutes heard and letters spoken, with a monthly free amount
+  const V = d.voice, mins = (s) => `${Math.round((s || 0) / 6) / 10} min`, count = (n) => Math.round(n || 0).toLocaleString('en-IN');
+  const voiceTiles = V ? el('div', { class: 'tiles' },
+    t('Status', V.keySet ? tag('On', 'real') : tag('No key', 'pending'), V.keySet ? 'Azure Speech, free plan' : 'people are asked to type'),
+    t('Listened this month', mins(V.month.seconds), `${V.month.heard} times · free up to ${count(V.limit.seconds / 60)} min`),
+    t('Spoken this month', `${count(V.month.letters)} letters`, `${V.month.spoken} voice replies · free up to ${count(V.limit.letters)}`),
+    t('Errors and skipped', String(V.month.errors + V.month.blocked), 'this month')) : null;
+  box.replaceChildren(...[meters, tiles, limitsCard, tryCard,
+    d.voice ? card('Voice notes', voiceTiles) : null,
     card('This month by use', purposes),
     card('Last 14 days', days),
-    card('Recent calls', el('p', { class: 'f-help', style: 'margin-top:0' }, 'The last 60. Message text is never stored: only who, what for, tokens and cost.'), recent));
+    card('Recent calls', el('p', { class: 'f-help', style: 'margin-top:0' }, 'The last 60. Message text is never stored: only who, what for, tokens and cost.'), recent)].filter(Boolean));
 }

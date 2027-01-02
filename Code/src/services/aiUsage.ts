@@ -78,6 +78,8 @@ export const estTokens = (chars: number): number => Math.ceil(chars / 3.2) + 10;
 /** One look at the photos of someone who is joining (up to two photos). Counted in the daily and monthly limits, not in
  *  the calls of the person's chat; how often is limited in members/autoApprove.ts. */
 export const VERIFY_CALL_USD = 0.002;
+/** One question of the team in "Ask AI" on the dashboard: the whole picture goes with it. Counted in the daily and monthly limits. */
+export const ASSIST_CALL_USD = 0.002;
 /** The most one photo can cost in input tokens (Claude's own ceiling per picture). */
 export const PHOTO_TOKENS = 4784;
 export interface CallPlan { ok: true; maxTokens: number }
@@ -90,7 +92,7 @@ export interface Blocked { ok: false; reason: string }
 export async function planCall(contactRef: string | null, inputChars: number, wantOut: number, minOut: number, purpose = '', look = 0): Promise<CallPlan | Blocked> {
   const l = await getLimits();
   const p = PRICES[aiModel()];
-  const cap = purpose === 'verify' ? VERIFY_CALL_USD : l.perCallUsd;
+  const cap = purpose === 'verify' ? VERIFY_CALL_USD : purpose === 'assistant' ? ASSIST_CALL_USD : l.perCallUsd;
   const inCost = ((estTokens(inputChars) * 1.25 + look) * p.in) / 1e6; // worst case: the instructions are written to the cache
   const roomOut = Math.floor(((cap - inCost) * 1e6) / p.out);
   if (roomOut < minOut) return { ok: false, reason: `Cost per call limit ($${cap}) is too low for this message` };
