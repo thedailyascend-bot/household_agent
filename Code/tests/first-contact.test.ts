@@ -69,7 +69,8 @@ test('choosing Tamil: the short notice in Tamil with the Tamil policy link and T
   await tap(p, 'sup:start');
   const s0 = await lastOut(p);
   assert.match(s0.text, /^தொடங்கும் முன்/);
-  assert.ok([...s0.text].length < 260, 'two short lines');
+  assert.match(s0.text, /\n\nதனியுரிமைக் கொள்கை: https:\/\/example\.in\/privacy\/ta$/);
+  assert.ok([...s0.text.split('\n\nதனியுரிமைக்')[0]].length < 260, 'two short lines, then the link');
   assert.deepEqual(s0.buttons.map((b: any) => [b.id, b.title]), [['consent:yes:ta', 'ஒப்புக்கொள்கிறேன்'], ['consent:no:ta', 'வேண்டாம்'], ['consent:more:ta', 'மேலும் படிக்க']]);
   await tap(p, 'consent:more:ta'); // the full notice, in Tamil
   const n = await lastOut(p);
@@ -100,8 +101,8 @@ test('choosing English: the short notice in English with the English policy link
   assert.match((await lastOut(p)).text, /what do you need today\?|everything we can do/);
   await text(p, 'need a plumber');
   const n = await lastOut(p);
-  assert.match(n.text, /^Before we start: [^\n]+We never sell your data\.\n\nIf you are 18 or older[^\n]+tap I agree\.$/);
-  assert.ok(n.text.length < 260, 'two short lines');
+  assert.match(n.text, /^Before we start: [^\n]+We never sell your data\.\n\nIf you are 18 or older[^\n]+tap I agree\.\n\nPrivacy policy: https:\/\/example\.in\/privacy$/);
+  assert.ok(n.text.split('\n\nPrivacy policy')[0].length < 260, 'two short lines, then the link');
   await text(p, 'read more'); // typed or tapped: the full notice, and the need still waits
   const full = await lastOut(p);
   assert.deepEqual(full.buttons.map((b: any) => b.id).join(), 'consent:yes:en,consent:no:en');
@@ -195,7 +196,7 @@ test('a first question in Tanglish: straight to the notice, Tamil one tap away; 
   const p = await newPhone('Tanglish asker');
   await text(p, 'pipe leak, plumber venum today');
   assert.deepEqual(ids(await lastOut(p)), ['consent:yes:en', 'consent:no:en', 'consent:lang:ta']);
-  assert.match((await lastOut(p)).text, /\n\nRead more: https:\/\/example\.in\/privacy$/, 'no room for a fourth button: a link');
+  assert.match((await lastOut(p)).text, /\n\nPrivacy policy: https:\/\/example\.in\/privacy$/, 'no room for a fourth button: a link');
   await text(p, 'hi'); // a greeting while the notice waits: one short line with the buttons; the question is not replaced
   assert.deepEqual(ids(await lastOut(p)), ['consent:yes:en', 'consent:no:en', 'consent:more:en']);
   await tap(p, 'consent:yes:en');
