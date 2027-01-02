@@ -68,6 +68,7 @@ const shortNotice = (lang: Lang): string => (lang === 'en'
   ? 'Before we start: to connect you with people near you, we keep your number, your messages and any location you share. We never sell your data.\n\nIf you are 18 or older and okay with this, tap I agree.'
   : 'தொடங்கும் முன்: அருகில் உள்ளவர்களுடன் உங்களை இணைக்க, உங்கள் எண், செய்திகள், நீங்கள் பகிரும் இருப்பிடத்தை வைத்திருக்கிறோம். உங்கள் தரவை ஒருபோதும் விற்பதில்லை.\n\nஉங்களுக்கு 18 வயது நிறைந்து, இது சரி என்றால் ஒப்புக்கொள்கிறேன் என்பதைத் தட்டவும்.');
 const MORE: Record<Lang, string> = { en: 'Read more', ta: 'மேலும் படிக்க' };
+const POLICY: Record<Lang, string> = { en: 'Privacy policy', ta: 'தனியுரிமைக் கொள்கை' };
 const MORE_WORDS = /^\W*(read more|more|see more|full notice|details|மேலும்( படிக்க)?)\W*$/iu;
 
 /** Agree / Don't agree, and the other language when we could not be sure which they read best, or else "Read more"
@@ -116,12 +117,12 @@ async function sendShort(ctx: Ctx, lang: Lang): Promise<void> {
   await ctx.reply({ kind: 'buttons', text: t(lang, 'agree_short'), buttons: agreeButtons(lang) });
 }
 
-/** The short notice. With the other language as the third button, "Read more" is a link in the text; with no link
- *  to give, the full notice goes out, so the details are always within reach. */
+/** The short notice, always with the link to the privacy policy. With the other language as the third button there is no
+ *  "Read more" button: with no link to give either, the full notice goes out, so the details are always within reach. */
 async function sendNotice(ctx: Ctx, lang: Lang, other = false): Promise<void> {
-  const link = other ? privacyLink(ctx, lang) : '';
+  const link = privacyLink(ctx, lang);
   if (other && !link) return sendFull(ctx, lang, true);
-  await ctx.reply({ kind: 'buttons', text: shortNotice(lang) + (link ? `\n\n${MORE[lang]}: ${link}` : ''), buttons: agreeButtons(lang, other) });
+  await ctx.reply({ kind: 'buttons', text: shortNotice(lang) + (link ? `\n\n${POLICY[lang]}: ${link}` : ''), buttons: agreeButtons(lang, other) });
 }
 
 /** "Read more": the full notice with Agree / Don't agree, in one message when it fits WhatsApp's button-message limit. */
